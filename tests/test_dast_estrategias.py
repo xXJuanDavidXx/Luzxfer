@@ -21,6 +21,7 @@ from luzxfer.core.tools.dast_estrategias import (
     Contexto,
     EstrategiaPayloads,
     Hallazgo,
+    validar,
 )
 
 CRUDO = "GET /x?q=hola HTTP/1.1\r\nHost: objetivo.com\r\n\r\n"
@@ -351,3 +352,52 @@ def test_el_baseline_se_comparte_entre_estrategias_del_mismo_punto():
     c1.baseline()
     c2.baseline()
     assert enviados == ["hola"], "el segundo reusa el del primero"
+
+
+# ------------------------------------------------- el contrato declarado
+class _Incompleta:
+    """Lo que escribe un tercero que solo mira la guia por encima: tiene
+    `probar` pero no dice cuantas peticiones manda."""
+    nombre, titulo, wstg = "incompleta", "incompleta", ["WSTG-INPV-01"]
+
+    def probar(self, ctx):
+        return None
+
+
+def _con_peticiones(valor):
+    class Con:
+        nombre, titulo, wstg = "con", "con", ["WSTG-INPV-01"]
+        peticiones = valor
+
+        def probar(self, ctx):
+            return None
+    return Con()
+
+
+def test_una_estrategia_invalida_no_impide_arrancar_el_barrido():
+    e = dast.Escaneo(CRUDO, _dentro(), pruebas_extra=[_Incompleta()])
+    assert e.total > 0  # arranca con las de serie
+    assert any("peticiones" in m for m in e.rechazadas)
+    # rechazada no es omitida: omitida es «no probada por falta de canal»
+    assert "incompleta" not in {o.nombre for o in e.omitidas}
+    assert "incompleta" not in {a.nombre for a in e.aplicables}
+
+
+def test_peticiones_que_no_es_un_entero_positivo_se_rechaza():
+    for malo in (None, "3", 0, -1, True):
+        assert validar(_con_peticiones(malo)) != []
+    assert validar(_con_peticiones(3)) == []
+
+
+def test_validar_dice_que_falta_y_las_de_serie_cumplen():
+    class Vacia:
+        pass
+    motivos = " ".join(validar(Vacia()))
+    assert "peticiones" in motivos and "probar" in motivos
+    for e in dast.ESTRATEGIAS.values():
+        assert validar(e) == []
+
+
+def test_abortado_se_reexporta_desde_dast():
+    from luzxfer.core.tools.dast_estrategias import Abortado
+    assert "Abortado" in dast.__all__ and dast.Abortado is Abortado

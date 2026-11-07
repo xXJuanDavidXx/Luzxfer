@@ -35,6 +35,7 @@ from pathlib import Path
 
 from .models import Finding
 from .tools import wstg
+from .tools.dast_estrategias import validar
 
 
 @dataclass(slots=True)
@@ -65,6 +66,14 @@ class _Api:
             raise ValueError(
                 f"la prueba '{getattr(prueba, 'nombre', '?')}' usa IDs que no "
                 f"existen en la WSTG v4.2: {', '.join(malos)}"
+            )
+        # el contrato se exige aqui y no al armar el barrido: alli ya no hay
+        # a quien devolverle el error salvo al analista
+        incumple = validar(prueba)
+        if incumple:
+            raise ValueError(
+                f"la prueba '{getattr(prueba, 'nombre', '?')}' no cumple el "
+                f"contrato de estrategia: {'; '.join(incumple)}"
             )
         self._reg.pruebas.append(prueba)
 

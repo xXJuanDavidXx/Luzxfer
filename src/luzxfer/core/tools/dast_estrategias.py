@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from ..models import Flow
 
@@ -87,6 +88,49 @@ class Contexto:
         if "base" not in self._cache:
             self._cache["base"] = self.enviar(self.punto.valor)
         return self._cache["base"]
+
+
+class Estrategia(Protocol):
+    """Lo que el barrido espera de una estrategia.
+
+    Hasta ahora el contrato era implicito: una clase con `nombre`, `titulo`,
+    `wstg` y `probar` se registraba sin queja y reventaba despues, al armar
+    el barrido, por no tener `peticiones`. Declararlo aqui es lo que permite
+    exigirlo en el borde (`validar`) en vez de descubrirlo en la pantalla del
+    analista.
+
+    Sin `@runtime_checkable` a proposito: un `isinstance` contra un Protocol
+    solo diria si cumple o no, y quien registra un plugin necesita saber QUE
+    le falta.
+    """
+    nombre: str
+    titulo: str
+    wstg: list[str]
+    severidad: str
+    peticiones: int
+    requiere: frozenset
+
+    def probar(self, ctx: Contexto) -> Hallazgo | None: ...
+
+
+def validar(obj) -> list[str]:
+    """Lo que le falta o tiene mal a `obj` para ser una estrategia.
+
+    Lista vacia si cumple. Solo exige lo que el barrido NO puede suplir:
+    `severidad` y `requiere` se leen con `getattr` y valor por defecto, asi
+    que su ausencia no rompe nada y rechazar por ella romperia plugins que
+    hoy funcionan.
+    """
+    motivos: list[str] = []
+    n = getattr(obj, "peticiones", None)
+    # bool es subclase de int: `True` pasaria por 1 peticion y es un error
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        motivos.append(
+            f"'peticiones' tiene que ser un entero >= 1 (es {n!r}): es la "
+            f"cota que se le ensena al analista antes de disparar")
+    if not callable(getattr(obj, "probar", None)):
+        motivos.append("'probar' tiene que ser invocable: probar(ctx)")
+    return motivos
 
 
 @dataclass(slots=True)

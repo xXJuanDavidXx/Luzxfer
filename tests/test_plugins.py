@@ -157,6 +157,23 @@ def registrar(api):
     assert errores and "WSTG-INVENTADO-99" in errores[0]
 
 
+def test_una_prueba_sin_peticiones_se_rechaza_al_registrarla(tmp_path):
+    """El contrato se exige al registrar, no al armar el barrido: ahi el
+    analista ya esta mirando la pantalla y lo que ve es un traceback."""
+    _escribir(tmp_path, "incompleta.py", '''
+class Incompleta:
+    nombre, titulo, wstg = "mia", "mia", ["WSTG-INPV-01"]
+    def probar(self, ctx):
+        return None
+
+def registrar(api):
+    api.prueba(Incompleta())
+''')
+    reg, errores = plugins.cargar(tmp_path)
+    assert reg.pruebas == []
+    assert errores and "peticiones" in errores[0]
+
+
 def test_un_detector_que_devuelve_un_wstg_inventado_lo_pierde(tmp_path):
     """El hallazgo se queda; el ID falso no, para que no ensucie la
     matriz. Perder el hallazgo entero seria peor."""

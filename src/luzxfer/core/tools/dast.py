@@ -36,6 +36,7 @@ from .dast_estrategias import (
     EstrategiaPayloads,
     Hallazgo,
     Prueba,
+    validar,
 )
 from .dast_puntos import Punto, con_payload, puntos
 from .ritmo import Acelerador
@@ -49,7 +50,7 @@ MARCA = "lzx9q7z"
 # `Punto` desde aqui desde la primera version, y mudarlos de archivo no
 # puede romper los plugins que ya existen.
 __all__ = [
-    "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
+    "Abortado", "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
     "EstrategiaBooleana", "FueraDeAlcance", "Hallazgo",
     "PRUEBAS", "Prueba", "Punto",
     "SinPuntos", "con_payload", "puntos",
@@ -176,6 +177,11 @@ class Escaneo:
     enviadas: int = field(default=0, init=False)
     terminado: bool = field(default=False, init=False)
     omitidas: list = field(default_factory=list, init=False)
+    # una por estrategia que no cumple el contrato. Aparte de `omitidas` a
+    # proposito: aquella es «no probada por falta de un canal» y esta es
+    # «rota»; juntas, un falso negativo se veria como una omision normal
+    rechazadas: list[str] = field(default_factory=list, init=False)
+    _validas: list = field(default_factory=list, init=False)
     _parar: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
@@ -197,8 +203,19 @@ class Escaneo:
                 "esta peticion no tiene parametros donde inyectar: ni query "
                 "ni cuerpo de formulario."
             )
-        self.omitidas = [e for e in self.todas_las_pruebas
-                         if not self._aplicable(e)]
+        # se parte ANTES de sumar `peticiones`: una estrategia de un
+        # plugin sin ese campo no puede tumbar el constructor, y el barrido
+        # arranca con las que si cumplen
+        validas = []
+        for e in self.todas_las_pruebas:
+            motivos = validar(e)
+            if motivos:
+                nombre = getattr(e, "nombre", type(e).__name__)
+                self.rechazadas.append(f"{nombre}: {'; '.join(motivos)}")
+            else:
+                validas.append(e)
+        self._validas = validas
+        self.omitidas = [e for e in validas if not self._aplicable(e)]
         # COTA de peticiones, no cuenta exacta: una estrategia para en
         # cuanto encuentra. Es el numero que se le ensena al analista
         # antes de disparar contra un sistema ajeno, asi que tiene que ser
@@ -221,7 +238,7 @@ class Escaneo:
 
     @property
     def aplicables(self) -> list:
-        return [e for e in self.todas_las_pruebas if self._aplicable(e)]
+        return [e for e in self._validas if self._aplicable(e)]
 
     def abortar(self) -> None:
         self._parar = True
