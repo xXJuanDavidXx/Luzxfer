@@ -551,7 +551,7 @@ class LuzxferApp(App):
 
         if self._escaneo is not None and not self._escaneo.terminado:
             piezas += [(f"barriendo {self._escaneo.enviadas}/"
-                        f"{self._escaneo.total}", P.acento),
+                        f"{self._escaneo.total} · b aborta", P.acento),
                        ("  ·  ", P.separador)]
         if self.plugins.cargados:
             n = len(self.plugins.cargados)
@@ -809,7 +809,13 @@ class LuzxferApp(App):
         asi que se pide confirmacion: no puede salir de un roce de tecla.
         """
         if self._escaneo is not None and not self._escaneo.terminado:
-            self.notify("ya hay un barrido corriendo", severity="warning")
+            # b con un barrido en marcha es «paralo», no «avisa»: lo unico que
+            # manda trafico solo no puede ser lo unico sin freno. Se reusa la
+            # tecla que lo lanza para no sumar un atajo que descubrir
+            self._escaneo.abortar()
+            self.notify("barrido abortado: no saldran mas peticiones",
+                        severity="warning")
+            self.actualizar_estado()
             return
         if self._flujo_actual is None:
             self.notify("selecciona un flujo primero", severity="warning")
@@ -860,7 +866,10 @@ class LuzxferApp(App):
         self.actualizar_estado()
 
     def _fin_barrido(self, e: dast.Escaneo) -> None:
-        self.notify(f"barrido terminado: {e.enviadas} peticiones",
+        # un barrido parado no «termino»: decirlo asi haria creer que se
+        # probo todo lo previsto
+        estado = "abortado" if e._parar else "terminado"
+        self.notify(f"barrido {estado}: {e.enviadas} peticiones",
                     title="revisa la pestaña de candidatos", timeout=8)
         self.actualizar_estado()
 

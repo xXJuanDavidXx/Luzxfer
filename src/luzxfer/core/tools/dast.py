@@ -30,6 +30,7 @@ from ..models import Finding
 from . import repeater
 from .alcance import Alcance
 from .dast_estrategias import (
+    Abortado,
     Contexto,
     EstrategiaBooleana,
     EstrategiaPayloads,
@@ -259,9 +260,15 @@ class Escaneo:
                 return None
             cache = bases.setdefault(id(punto), {})
             ctx = Contexto(self.crudo, punto, enviar_para(punto),
-                           oob=self.oob, cache_baseline=cache)
+                           oob=self.oob, cache_baseline=cache,
+                           parado=lambda: self._parar)
             try:
                 hallazgo = estrategia.probar(ctx)
+            except Abortado:
+                # aparte del generico: «lo paro el analista» y «esta
+                # estrategia esta rota» no son lo mismo y no deben
+                # poder confundirse
+                return None
             except Exception:
                 # una estrategia rota —sobre todo de un plugin— no puede
                 # llevarse por delante el resto del barrido

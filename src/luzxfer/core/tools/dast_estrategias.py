@@ -36,6 +36,17 @@ class Hallazgo:
     oob_id: str | None = None
 
 
+class Abortado(Exception):
+    """El analista paro el barrido.
+
+    Es una excepcion y no un valor de retorno porque tiene que atravesar el
+    bucle de la estrategia, que no sabe nada de abortos: sin ella una
+    estrategia de ocho payloads seguiria mandando los ocho. Hereda de
+    `Exception` para que ningun plugin tenga que conocerla, y por eso
+    `Escaneo.correr` la captura ANTES del `except Exception` generico.
+    """
+
+
 class Contexto:
     """Lo que una estrategia usa para probar un punto.
 
@@ -45,10 +56,12 @@ class Contexto:
     """
 
     def __init__(self, crudo: str, punto, enviar_fn: Callable[[str], Flow],
-                 *, oob=None, cache_baseline: dict | None = None):
+                 *, oob=None, cache_baseline: dict | None = None,
+                 parado: Callable[[], bool] = lambda: False):
         self.crudo = crudo
         self.punto = punto
         self._enviar = enviar_fn
+        self._parado = parado
         self.oob = oob
         # compartido entre todas las estrategias del MISMO punto: varias lo
         # necesitan y pedirlo una vez por estrategia multiplicaria el
@@ -57,6 +70,10 @@ class Contexto:
         self.flujos: list[Flow] = []
 
     def enviar(self, payload: str) -> Flow:
+        # se mira ANTES de mandar: asi una estrategia para en su siguiente
+        # peticion y no al acabar su bucle
+        if self._parado():
+            raise Abortado()
         flujo = self._enviar(payload)
         self.flujos.append(flujo)
         return flujo

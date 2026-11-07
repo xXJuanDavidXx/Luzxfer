@@ -370,3 +370,82 @@ def test_un_barrido_tls_no_lo_autoriza_una_regla_del_puerto_80():
 def test_un_lab_https_en_puerto_no_estandar_entra_por_su_puerto():
     crudo = "GET /x?q=1 HTTP/1.1\r\nHost: objetivo.test:8443\r\n\r\n"
     assert dast._url_de(crudo, tls=True) == "https://objetivo.test:8443/x?q=1"
+
+
+# ------------------------------------------------- el barrido se aborta
+def _servidor_contador(al_recibir=None):
+    """Un servidor que cuenta peticiones y, si se le pide, avisa en cada una.
+
+    Cuenta en el servidor y no en el cliente a proposito: lo que importa es
+    cuanto trafico llego de verdad al sistema ajeno.
+    """
+    import http.server
+    import threading
+
+    recibidas: list[str] = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            recibidas.append(self.path)
+            if al_recibir is not None:
+                al_recibir(len(recibidas))
+            cuerpo = b"<html>ok</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, recibidas
+
+
+def test_abortar_para_dentro_del_bucle_de_payloads():
+    # el servidor aborta en la 4a peticion, no el test desde fuera: asi el
+    # corte no depende de que la maquina sea rapida o lenta. La 4a es la
+    # PRIMERA de sqli_error (reflejo gasta 3), o sea en mitad de un bucle:
+    # sin cortar en `enviar` seguiria hasta la 6a. Con un solo hilo no hay
+    # peticiones en vuelo paralelas; el margen de 1 cubre la ya salida
+    holder: dict = {}
+    srv, recibidas = _servidor_contador(
+        lambda n: holder["e"].abortar() if n == 4 else None)
+    try:
+        h, p = srv.server_address
+        e = dast.Escaneo(_crudo_eco(h, p), _alc_eco(h),
+                         por_segundo=1000, concurrencia=1)
+        holder["e"] = e
+        e.correr(lambda f: None)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert e.terminado
+    assert len(recibidas) <= 5
+    assert len(recibidas) < e.total
+
+
+def test_abortar_antes_de_correr_no_manda_nada():
+    srv, recibidas = _servidor_contador()
+    try:
+        h, p = srv.server_address
+        e = dast.Escaneo(_crudo_eco(h, p), _alc_eco(h), por_segundo=1000)
+        e.abortar()
+        assert e.correr(lambda f: None) == []
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert recibidas == []
+
+
+def test_abortado_no_se_confunde_con_una_estrategia_rota():
+    """Una estrategia que traga `Exception` no puede esconder el aborto:
+    `Abortado` tiene que llegar a `correr`, que lo trata aparte."""
+    from luzxfer.core.tools.dast_estrategias import Abortado, Contexto
+
+    ctx = Contexto("", None, lambda p: pytest.fail("no debia mandar"),
+                   parado=lambda: True)
+    with pytest.raises(Abortado):
+        ctx.enviar("x")
