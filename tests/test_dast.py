@@ -173,6 +173,9 @@ def test_la_cota_nunca_se_queda_corta_sin_la_booleana(monkeypatch):
     import http.server
     import threading
 
+    # sin esta bandera no se pide baseline y el test pasaria en vacio
+    assert dast.ESTRATEGIAS["reflejo"].ignorar_error_nuevo, \
+        "este test mide el baseline que pide esa bandera"
     recibidas: list[str] = []
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -486,7 +489,7 @@ def test_abortar_para_dentro_del_bucle_de_payloads():
         srv.shutdown()
         srv.server_close()
     assert e.terminado
-    assert len(recibidas) <= 5
+    assert len(recibidas) <= n_abortar + 1
     assert len(recibidas) < e.total
 
 

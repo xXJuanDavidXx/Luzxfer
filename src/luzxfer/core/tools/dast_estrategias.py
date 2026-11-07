@@ -177,6 +177,16 @@ class EstrategiaPayloads:
     # plugins importan desde la primera version.
     evalua_con_payload: Callable[[str, int, dict, str], str | None] | None = None
 
+    def __post_init__(self) -> None:
+        # `evalua` perdio su obligatoriedad para que el otro campo pudiera
+        # ser el ultimo; sin esta guarda una estrategia sin evaluador
+        # construye bien, pasa `validar` y falla en su primer payload, donde
+        # el barrido traga la excepcion: un falso negativo que se ve como
+        # «probado y limpio». Mejor el error de siempre, al registrarla.
+        if self.evalua is None and self.evalua_con_payload is None:
+            raise TypeError(
+                "una EstrategiaPayloads necesita evalua o evalua_con_payload")
+
     @property
     def peticiones(self) -> int:
         """Cota de peticiones por punto.

@@ -354,6 +354,15 @@ def test_el_baseline_se_comparte_entre_estrategias_del_mismo_punto():
     assert enviados == ["hola"], "el segundo reusa el del primero"
 
 
+def test_una_estrategia_sin_ningun_evaluador_falla_al_construirse():
+    """Con `evalua` opcional, una estrategia sin evaluador nacia sana,
+    pasaba `validar` y moria en su primer payload, donde el barrido
+    traga la excepcion: un falso negativo disfrazado de «probado y
+    limpio». Tiene que fallar fuerte y pronto, como antes."""
+    with pytest.raises(TypeError, match="evalua"):
+        EstrategiaPayloads(nombre="x", titulo="t", payloads=["A"], wstg=[])
+
+
 def test_el_baseline_se_pide_una_vez_con_dos_estrategias_a_la_vez():
     """Review Focus 5. Con `concurrencia=2` dos estrategias del mismo
     punto pueden entrar a `baseline()` casi juntas; sin un candado
