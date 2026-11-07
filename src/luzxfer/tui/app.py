@@ -821,12 +821,12 @@ class LuzxferApp(App):
             self.notify("selecciona un flujo primero", severity="warning")
             return
 
-        crudo = self._flujo_actual.request.raw()
         try:
-            e = dast.Escaneo(
-                crudo, self.alcance,
-                tls=self._flujo_actual.request.url.startswith("https://"),
-                pruebas_extra=self.plugins.pruebas)
+            # el destino, el TLS y el carril del cuerpo los decide el nucleo:
+            # son reglas del dominio, no de la interfaz. Aqui queda solo lo
+            # que si es de la interfaz, que es pedir la confirmacion
+            e = dast.preparar(self._flujo_actual, self.alcance,
+                              pruebas_extra=self.plugins.pruebas)
         except (dast.FueraDeAlcance, dast.SinPuntos) as err:
             self.notify(str(err), title="no se lanza el barrido",
                         severity="error", timeout=12)

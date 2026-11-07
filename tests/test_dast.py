@@ -431,6 +431,50 @@ def test_un_escaneo_se_prepara_igual_con_la_peticion_en_bytes():
         ("q", "1")]
 
 
+# ------------------- preparar: la decision del barrido sale de la interfaz
+# Estos tres tests son el punto de la funcion: deciden el destino, el TLS y
+# el carril del cuerpo sin levantar una app de Textual. Antes esa decision
+# vivia en `action_barrido` y solo se podia probar con la interfaz montada.
+_PNG = b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01gato"
+
+
+def _flujo_con_png(url):
+    from luzxfer.core.models import Flow, Request
+    cuerpo = (b'--X\r\nContent-Disposition: form-data; name="foto"; '
+              b'filename="g.png"\r\nContent-Type: image/png\r\n\r\n'
+              + _PNG + b"\r\n--X--\r\n")
+    return Flow(request=Request(
+        method="POST", url=url,
+        headers=[("Host", "objetivo.test"),
+                 ("Content-Type", "multipart/form-data; boundary=X")],
+        body=cuerpo))
+
+
+def test_preparar_saca_el_tls_del_esquema_del_flujo():
+    """El esquema del flujo decide el socket y lo que mira el alcance a la
+    vez. Si cada uno lo sacara de su sitio, una regla del puerto 80 podria
+    autorizar un barrido que sale por TLS al 443."""
+    e = dast.preparar(_flujo("https://objetivo.test/buscar?q=1"),
+                      alc.Alcance.desde_texto("+objetivo.test:443"))
+    assert e.tls is True and e.puntos
+
+
+def test_preparar_pasa_el_cuerpo_en_bytes():
+    """El carril de la maquina es `bytes`: un adjunto que no es texto no
+    sobrevive al viaje por `str`, y fuzzear otro campo lo dejaba mutado."""
+    e = dast.preparar(_flujo_con_png("http://objetivo.test/subir?modo=rapido"),
+                      alc.Alcance.desde_texto("+objetivo.test"))
+    assert isinstance(e.crudo, bytes)
+    assert _PNG in e.crudo
+
+
+def test_preparar_fuera_de_alcance_lanza_antes_de_mandar_nada():
+    """Nada activo sin alcance, y se sabe antes de la primera peticion."""
+    with pytest.raises(dast.FueraDeAlcance):
+        dast.preparar(_flujo("https://objetivo.test/buscar?q=1"),
+                      alc.Alcance.desde_texto("+otro.test"))
+
+
 # ------------------------------------------------- el barrido se aborta
 def _servidor_contador(al_recibir=None):
     """Un servidor que cuenta peticiones y, si se le pide, avisa en cada una.

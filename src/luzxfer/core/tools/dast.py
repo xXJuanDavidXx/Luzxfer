@@ -26,8 +26,9 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
-from ..models import Finding
+from ..models import Finding, Flow
 from . import repeater
 from .alcance import Alcance
 from .dast_estrategias import (
@@ -54,7 +55,7 @@ __all__ = [
     "Abortado", "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
     "EstrategiaBooleana", "FueraDeAlcance", "Hallazgo",
     "PRUEBAS", "Prueba", "Punto",
-    "SinPuntos", "con_payload", "puntos",
+    "SinPuntos", "con_payload", "preparar", "puntos",
 ]
 
 
@@ -329,6 +330,33 @@ class Escaneo:
         finally:
             self.terminado = True
         return hallazgos
+
+
+def preparar(flujo: Flow, alcance: Alcance, *,
+             pruebas_extra: list = ()) -> Escaneo:
+    """El escaneo que le toca a ese flujo. Nada se manda todavia.
+
+    Esto decidia la interfaz, y son dos reglas del dominio: de donde sale
+    el TLS y por que carril va el cuerpo. Decididas en `app.py` no se
+    podian probar sin levantar la aplicacion entera, que es justo lo que
+    hace que nadie las pruebe.
+
+    El TLS sale del esquema del flujo, y el constructor se lo pasa a
+    `resolver_destino` —la misma funcion que elige el socket—, para que el
+    alcance mire el destino al que de verdad va a salir la peticion.
+
+    El cuerpo va en `bytes` de punta a punta: `raw()` lo decodifica para
+    poder pintarlo en un editor y eso destruye lo que no es texto, asi que
+    una subida de un PNG volvia mutada de un barrido que ni la tocaba.
+
+    Lanza `FueraDeAlcance` o `SinPuntos` igual que el constructor: lo que
+    puede impedir el barrido se sabe antes de la primera peticion.
+    """
+    return Escaneo(
+        flujo.request.raw_bytes(), alcance,
+        tls=urlsplit(flujo.request.url).scheme == "https",
+        pruebas_extra=list(pruebas_extra),
+    )
 
 
 def _url_de(crudo: str | bytes, *, tls: bool | None = None) -> str:
