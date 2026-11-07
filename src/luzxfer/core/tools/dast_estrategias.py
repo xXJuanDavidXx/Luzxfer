@@ -16,6 +16,7 @@ confirmado. Confirmar es de un humano.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -56,9 +57,14 @@ class Contexto:
     entonces la correa dejaria de valer para ella.
     """
 
-    def __init__(self, crudo: str, punto, enviar_fn: Callable[[str], Flow],
+    def __init__(self, crudo: str | bytes, punto, enviar_fn: Callable[[str], Flow],
                  *, oob=None, cache_baseline: dict | None = None,
+                 cache_lock: threading.Lock | None = None,
                  parado: Callable[[], bool] = lambda: False):
+        # bytes desde que `Escaneo.crudo` los acepta: un plugin que haga
+        # `ctx.crudo.replace(...)` u otra operacion propia de `str` revienta
+        # en cuanto de verdad lleguen bytes por aqui, asi que no es un cambio
+        # inocuo aunque hoy nada de este modulo lea `self.crudo`.
         self.crudo = crudo
         self.punto = punto
         self._enviar = enviar_fn
@@ -68,6 +74,10 @@ class Contexto:
         # necesitan y pedirlo una vez por estrategia multiplicaria el
         # trafico mandando la misma peticion una y otra vez
         self._cache = cache_baseline if cache_baseline is not None else {}
+        # protege esa cache compartida: con concurrencia>1 dos estrategias
+        # del mismo punto pueden entrar a `baseline()` casi juntas, y sin
+        # candado las dos verian la cache vacia y las dos mandarian
+        self._cache_lock = cache_lock if cache_lock is not None else threading.Lock()
         self.flujos: list[Flow] = []
 
     def enviar(self, payload: str) -> Flow:
@@ -85,9 +95,10 @@ class Contexto:
         Se cachea porque casi toda comparacion la necesita y pedirla una
         vez por estrategia multiplicaria el trafico sin anadir nada.
         """
-        if "base" not in self._cache:
-            self._cache["base"] = self.enviar(self.punto.valor)
-        return self._cache["base"]
+        with self._cache_lock:
+            if "base" not in self._cache:
+                self._cache["base"] = self.enviar(self.punto.valor)
+            return self._cache["base"]
 
 
 class Estrategia(Protocol):
@@ -144,8 +155,11 @@ class EstrategiaPayloads:
     titulo: str
     payloads: list[str]
     wstg: list[str]
-    # (cuerpo, estado, cabeceras_en_minuscula) -> motivo, o None
-    evalua: Callable[[str, int, dict], str | None]
+    # (cuerpo, estado, cabeceras_en_minuscula) -> motivo, o None. Es la
+    # firma que los plugins importan desde la primera version: gana default
+    # `None` aqui para que `evalua_con_payload` pueda ser el ultimo campo,
+    # pero la firma en si no cambia.
+    evalua: Callable[[str, int, dict], str | None] | None = None
     severidad: str = "medium"
     confianza: str = "media"
     requiere: frozenset = field(default_factory=frozenset)
@@ -155,6 +169,13 @@ class EstrategiaPayloads:
     # de ruta da 404 de Apache que repiten lo pedido, y como fuzzear rutas
     # genera 404s por naturaleza, sin esto cada barrido saldria contaminado.
     ignorar_error_nuevo: bool = False
+    # Si esta puesto, `probar()` lo usa en vez de `evalua` y le pasa
+    # ademas el payload que acaba de mandar: es lo que le permite a una
+    # estrategia decir «ese payload exacto volvio», en vez de mirar el
+    # cuerpo entero sin saber cual de los que ya mando esta viendo. Campo
+    # aparte y no un cambio de firma de `evalua`, que es la que los
+    # plugins importan desde la primera version.
+    evalua_con_payload: Callable[[str, int, dict, str], str | None] | None = None
 
     @property
     def peticiones(self) -> int:
@@ -163,9 +184,11 @@ class EstrategiaPayloads:
         Importa que sea una cota de PETICIONES y no de sondas: es el
         numero que se le ensena al analista antes de disparar contra el
         sistema de otro, y un numero que significara otra cosa seria un
-        aviso que miente.
+        aviso que miente. Por eso cuenta el baseline que `probar()` puede
+        pedir cuando `ignorar_error_nuevo` esta puesto: sin esto la cota
+        se queda corta, que es peor que quedarse larga.
         """
-        return len(self.payloads)
+        return len(self.payloads) + (1 if self.ignorar_error_nuevo else 0)
 
     def probar(self, ctx: Contexto) -> Hallazgo | None:
         for payload in self.payloads:
@@ -178,7 +201,11 @@ class EstrategiaPayloads:
                 if base is not None and base.status < 400:
                     continue
             cab = {k.lower(): v for k, v in r.headers}
-            motivo = self.evalua(r.text(limite=400_000), r.status, cab)
+            cuerpo = r.text(limite=400_000)
+            if self.evalua_con_payload is not None:
+                motivo = self.evalua_con_payload(cuerpo, r.status, cab, payload)
+            else:
+                motivo = self.evalua(cuerpo, r.status, cab)
             if motivo is not None:
                 return Hallazgo(motivo=motivo, confianza=self.confianza,
                                 payload=payload)

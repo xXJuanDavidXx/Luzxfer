@@ -22,6 +22,7 @@ positivo que hace inútil la salida de un escáner.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -78,10 +79,13 @@ _ERRORES_SQL = (
 _HOST_SONDA = "luzxfer-prueba.invalid"
 
 
-def _eval_reflejo(cuerpo: str, estado: int, cab: dict) -> str | None:
-    for p in _PAYLOADS_REFLEJO:
-        if p in cuerpo:
-            return f"el marcador vuelve sin escapar: {p}"
+def _eval_reflejo(cuerpo: str, estado: int, cab: dict, payload: str) -> str | None:
+    # Solo el payload que se mando en ESTA vuelta, nunca los tres a la vez:
+    # mirar la lista entera dejaba que una pagina con el texto de OTRO
+    # marcador -una sobra de cache, un log- picara con un motivo que no
+    # hablaba del payload que de verdad se mando.
+    if payload in cuerpo:
+        return f"el marcador vuelve sin escapar: {payload}"
     return None
 
 
@@ -114,7 +118,7 @@ ESTRATEGIAS: dict[str, EstrategiaPayloads] = {
         titulo="entrada reflejada sin escapar",
         payloads=list(_PAYLOADS_REFLEJO),
         wstg=["WSTG-INPV-01", "WSTG-INPV-02"],
-        evalua=_eval_reflejo,
+        evalua_con_payload=_eval_reflejo,
         severidad="high", confianza="media",
         ignorar_error_nuevo=True,
     ),
@@ -183,6 +187,11 @@ class Escaneo:
     rechazadas: list[str] = field(default_factory=list, init=False)
     _validas: list = field(default_factory=list, init=False)
     _parar: bool = field(default=False, init=False)
+    # `enviadas` lo tocan los hilos trabajadores: sin candado, dos hilos
+    # pueden leer el mismo valor viejo y pisarse el incremento, igual que
+    # `ritmo.Acelerador` ya protege su propio turno
+    _cuenta_lock: threading.Lock = field(default_factory=threading.Lock,
+                                         init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.alcance.configurado:
@@ -264,21 +273,26 @@ class Escaneo:
                 flujo = repeater.send_raw(
                     con_payload(self.crudo, punto, payload),
                     tls=self.tls, timeout=self.timeout)
-                self.enviadas += 1
+                with self._cuenta_lock:
+                    self.enviadas += 1
                 return flujo
             return enviar
 
-        # un baseline por PUNTO, compartido por todas sus estrategias
+        # un baseline por PUNTO, compartido por todas sus estrategias, y
+        # un candado por punto para que pedirlo sea de verdad una sola vez
+        # aunque dos estrategias del mismo punto corran a la vez
         bases: dict[int, dict] = {}
+        candados: dict[int, threading.Lock] = {}
 
         def trabajo(tarea):
             punto, estrategia = tarea
             if self._parar:
                 return None
             cache = bases.setdefault(id(punto), {})
+            candado = candados.setdefault(id(punto), threading.Lock())
             ctx = Contexto(self.crudo, punto, enviar_para(punto),
                            oob=self.oob, cache_baseline=cache,
-                           parado=lambda: self._parar)
+                           cache_lock=candado, parado=lambda: self._parar)
             try:
                 hallazgo = estrategia.probar(ctx)
             except Abortado:

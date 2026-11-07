@@ -89,12 +89,15 @@ def test_el_reflejo_sin_escapar_se_distingue_del_escapado():
     """El detector pasivo ya ve reflejos. Lo que aporta el activo es
     saber si el marcador vuelve ENTERO: si vuelve escapado, no hay nada
     que explotar ahi y decirlo seria un falso positivo."""
+    # `reflejo` usa `evalua_con_payload`, no `evalua`: necesita saber CUAL
+    # payload mando para no nombrar uno distinto del que vio (ver el test
+    # de dast_estrategias sobre ese bug)
     p = dast.PRUEBAS["reflejo"]
     marca = p.payloads[0]
-    assert p.evalua(f"<div>{marca}</div>", 200, {}) is not None
+    assert p.evalua_con_payload(f"<div>{marca}</div>", 200, {}, marca) is not None
     escapado = marca.replace("<", "&lt;").replace(">", "&gt;")
-    assert p.evalua(f"<div>{escapado}</div>", 200, {}) is None
-    assert p.evalua("<div>nada</div>", 200, {}) is None
+    assert p.evalua_con_payload(f"<div>{escapado}</div>", 200, {}, marca) is None
+    assert p.evalua_con_payload("<div>nada</div>", 200, {}, marca) is None
 
 
 def test_el_error_de_sql_reconoce_motores_distintos():
@@ -158,6 +161,49 @@ def test_el_total_se_sabe_antes_de_mandar_nada():
     # lista de payloads (la booleana manda pares y mide la diferencia)
     cota = sum(x.peticiones for x in dast.ESTRATEGIAS.values())
     assert e.total == puntos * cota
+
+
+def test_la_cota_nunca_se_queda_corta_sin_la_booleana(monkeypatch):
+    """Mide el defecto de verdad: `EstrategiaPayloads.peticiones` no
+    contaba el baseline que `ignorar_error_nuevo` puede pedir. Con solo
+    `reflejo` -recortando `ESTRATEGIAS` para que `sqli_boolean` no pueda
+    tapar el hueco con su propio sobrante- y un servidor que responde 404
+    a TODO, cada payload dispara el baseline y la cota anunciada tiene
+    que seguir siendo un techo de verdad."""
+    import http.server
+    import threading
+
+    recibidas: list[str] = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            recibidas.append(self.path)
+            cuerpo = b"<html>no encontrado</html>"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        h, p = srv.server_address
+        monkeypatch.setattr(dast, "ESTRATEGIAS",
+                            {"reflejo": dast.ESTRATEGIAS["reflejo"]})
+        crudo = f"GET /x?q=hola HTTP/1.1\r\nHost: {h}:{p}\r\n\r\n"
+        e = dast.Escaneo(crudo, alc.Alcance.desde_texto(f"+{h}"),
+                         por_segundo=1000, concurrencia=1)
+        e.correr(lambda f: None)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert len(recibidas) <= e.total, (
+        f"{len(recibidas)} peticiones de verdad contra {e.total} "
+        f"anunciadas: la cota se quedo corta")
 
 
 def test_sin_puntos_de_inyeccion_no_hay_escaneo():
@@ -419,10 +465,17 @@ def test_abortar_para_dentro_del_bucle_de_payloads():
     # corte no depende de que la maquina sea rapida o lenta. La 4a es la
     # PRIMERA de sqli_error (reflejo gasta 3), o sea en mitad de un bucle:
     # sin cortar en `enviar` seguiria hasta la 6a. Con un solo hilo no hay
-    # peticiones en vuelo paralelas; el margen de 1 cubre la ya salida
+    # peticiones en vuelo paralelas; el margen de 1 cubre la ya salida.
+    #
+    # El "3" no se clava a mano: se calcula de `payloads`, no de
+    # `peticiones` (que desde este cambio incluye el baseline que
+    # `reflejo` puede pedir y ya no es «cuantos payloads manda»). El
+    # servidor de este test responde siempre 200, asi que ese baseline
+    # nunca se pide y la cuenta de abajo sigue siendo la real.
+    n_abortar = len(dast.ESTRATEGIAS["reflejo"].payloads) + 1
     holder: dict = {}
     srv, recibidas = _servidor_contador(
-        lambda n: holder["e"].abortar() if n == 4 else None)
+        lambda n: holder["e"].abortar() if n == n_abortar else None)
     try:
         h, p = srv.server_address
         e = dast.Escaneo(_crudo_eco(h, p), _alc_eco(h),

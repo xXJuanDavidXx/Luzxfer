@@ -354,6 +354,71 @@ def test_el_baseline_se_comparte_entre_estrategias_del_mismo_punto():
     assert enviados == ["hola"], "el segundo reusa el del primero"
 
 
+def test_el_baseline_se_pide_una_vez_con_dos_estrategias_a_la_vez():
+    """Review Focus 5. Con `concurrencia=2` dos estrategias del mismo
+    punto pueden entrar a `baseline()` casi juntas; sin un candado
+    compartido las dos ven la cache vacia y las dos mandan. El `sleep`
+    de abajo no es una condicion de la prueba -la correccion vale para
+    cualquier duracion, incluso cero, porque el candado es exclusion
+    mutua de verdad- es solo para abrir la ventana de la carrera en vez
+    de confiar en que el GIL intercale justo ahi."""
+    import threading
+    import time
+
+    punto = dast.puntos(CRUDO)[0]
+    compartido: dict = {}
+    candado = threading.Lock()
+    peticiones_al_valor_original: list[str] = []
+
+    def enviar(payload):
+        time.sleep(0.05)
+        peticiones_al_valor_original.append(payload)
+        return _flujo(b"igual")
+
+    resultados = []
+
+    def trabajo():
+        ctx = Contexto(CRUDO, punto, enviar, cache_baseline=compartido,
+                       cache_lock=candado)
+        resultados.append(ctx.baseline())
+
+    hilos = [threading.Thread(target=trabajo) for _ in range(2)]
+    for t in hilos:
+        t.start()
+    for t in hilos:
+        t.join()
+
+    assert len(peticiones_al_valor_original) == 1
+    assert resultados[0] is resultados[1]
+
+
+def test_el_motivo_nombra_el_payload_que_se_mando():
+    """Bug real: el `_eval_reflejo` viejo miraba los TRES marcadores en
+    el cuerpo entero, no solo el que se acababa de mandar. Aqui el
+    cuerpo YA trae el texto del 3er marcador desde la primera vuelta
+    -una pagina que por casualidad arrastra ese texto, como un `log` o
+    un valor cacheado- sin que la peticion que se mando (la del 1er
+    marcador) tenga nada que ver. El viejo codigo picaba ahi mismo y
+    devolvia un Hallazgo con `payload` del 1er marcador pero `motivo`
+    hablando del 3ro: dos cosas que no concuerdan. El nuevo solo tiene
+    que picar cuando el marcador reflejado es el que de verdad se
+    mando, que pasa recien en la 3a vuelta."""
+    marcador_con_comillas = "'lzx9q7z'"
+
+    def guion(payload):
+        if payload == marcador_con_comillas:
+            return 200, f"<html>{marcador_con_comillas}</html>".encode()
+        # ruido que arrastra el texto del 3er marcador aunque se mando
+        # otro: lo que el viejo _eval_reflejo confundia con un reflejo
+        return 200, f"<html>nada por aqui, ref {marcador_con_comillas}</html>".encode()
+
+    h = dast.ESTRATEGIAS["reflejo"].probar(_ctx_guion(guion))
+    assert h is not None
+    assert "'lzx9q7z'" in h.motivo
+    assert h.payload == marcador_con_comillas, (
+        "el motivo y el payload tienen que hablar del mismo envio")
+
+
 # ------------------------------------------------- el contrato declarado
 class _Incompleta:
     """Lo que escribe un tercero que solo mira la guia por encima: tiene
