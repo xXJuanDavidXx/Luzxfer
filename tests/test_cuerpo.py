@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 
+from luzxfer.core.models import Request
 from luzxfer.core.tools import cuerpo
 
 
@@ -264,3 +265,15 @@ def test_un_cuerpo_ya_formateado_no_estorba():
     nuevo, _ = cuerpo.formatear_cuerpo_crudo(crudo)
     # vuelve a salir formateado, no roto
     assert '"a": 1' in nuevo
+
+
+# --------------------------------------- la peticion cruda, sin decodificar
+def test_raw_bytes_no_decodifica_el_cuerpo():
+    """`raw()` es el carril de edicion y decodifica para poder pintar el
+    cuerpo en el editor; eso destruye un cuerpo que no es texto. El carril
+    de la maquina es `raw_bytes()`, y ahi el cuerpo sale tal cual."""
+    png = b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01gato"
+    r = Request(method="POST", url="http://o.com/subir",
+                headers=[("Host", "o.com")], body=png)
+    assert png in r.raw_bytes()
+    assert png not in r.raw().encode()

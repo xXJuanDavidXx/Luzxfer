@@ -159,7 +159,7 @@ class Escaneo:
     alcance y que haya donde inyectar. Descubrir que el objetivo estaba
     fuera del contrato en la petición número cien es tarde.
     """
-    crudo: str
+    crudo: str | bytes
     alcance: Alcance
     concurrencia: int = 2
     por_segundo: float = 5.0
@@ -317,7 +317,7 @@ class Escaneo:
         return hallazgos
 
 
-def _url_de(crudo: str, *, tls: bool | None = None) -> str:
+def _url_de(crudo: str | bytes, *, tls: bool | None = None) -> str:
     """La URL a la que iria esa peticion cruda, con el esquema con que saldria.
 
     El destino lo decide `resolver_destino`, la misma funcion que elige el

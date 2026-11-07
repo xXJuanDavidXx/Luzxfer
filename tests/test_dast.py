@@ -372,6 +372,16 @@ def test_un_lab_https_en_puerto_no_estandar_entra_por_su_puerto():
     assert dast._url_de(crudo, tls=True) == "https://objetivo.test:8443/x?q=1"
 
 
+def test_un_escaneo_se_prepara_igual_con_la_peticion_en_bytes():
+    """El carril de la maquina es `bytes` para que un cuerpo que no es texto
+    llegue entero: el alcance y los puntos salen igual por los dos."""
+    crudo = b"GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.com\r\n\r\n"
+    assert dast._url_de(crudo) == "http://objetivo.com/buscar?q=1"
+    e = dast.Escaneo(crudo, _dentro())
+    assert [(p.nombre, p.valor) for p in e.puntos if p.donde == "query"] == [
+        ("q", "1")]
+
+
 # ------------------------------------------------- el barrido se aborta
 def _servidor_contador(al_recibir=None):
     """Un servidor que cuenta peticiones y, si se le pide, avisa en cada una.
