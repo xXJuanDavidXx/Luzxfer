@@ -27,15 +27,15 @@
 
 Cinco entradas que el spec implica y que ninguna tarea probaría si no se fijan aquí. Cada línea lleva su test a la tarea que posee el código.
 
-1. **Un lab https en puerto no estándar** (`Host: objetivo:8443`, `tls=True`): el alcance tiene que evaluar `https://objetivo:8443`, no `http://`. Es el caso que ya reventó una vez en 0.9.3 por el mismo motivo. → test en **Tarea 1**.
-2. **Abortar con una estrategia a mitad de su bucle de payloads**, no entre tareas: tiene que parar en la petición siguiente, no al acabar la estrategia. → test en **Tarea 2**.
-3. **Un punto de inyección dentro del multipart binario** (no en la query): la parte señalada cambia y **todo lo demás queda byte a byte igual**, incluido el archivo adjunto de otra parte. → test en **Tarea 4**.
-4. **Una `peticiones` que existe pero no es un entero positivo** (un plugin que devuelve `None`, `"3"` o `-1`): la cota no puede salir absurda ni reventar la suma. → test en **Tarea 3**.
-5. **Dos estrategias del mismo punto pidiendo el baseline a la vez** con concurrencia 2: una sola petición de baseline, no dos. → test en **Tarea 6**.
+1. **Un lab https en puerto no estándar** (`Host: objetivo:8443`, `tls=True`): el alcance tiene que evaluar `https://objetivo:8443`, no `http://`. Es el caso que ya reventó una vez en 0.9.3 por el mismo motivo. → test en **Task 1**.
+2. **Abortar con una estrategia a mitad de su bucle de payloads**, no entre tareas: tiene que parar en la petición siguiente, no al acabar la estrategia. → test en **Task 2**.
+3. **Un punto de inyección dentro del multipart binario** (no en la query): la parte señalada cambia y **todo lo demás queda byte a byte igual**, incluido el archivo adjunto de otra parte. → test en **Task 4**.
+4. **Una `peticiones` que existe pero no es un entero positivo** (un plugin que devuelve `None`, `"3"` o `-1`): la cota no puede salir absurda ni reventar la suma. → test en **Task 3**.
+5. **Dos estrategias del mismo punto pidiendo el baseline a la vez** con concurrencia 2: una sola petición de baseline, no dos. → test en **Task 6**.
 
 ---
 
-## Tarea 1: El alcance se evalúa sobre el destino real
+## Task 1: El alcance se evalúa sobre el destino real
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/dast.py` (`_url_de`, y sus dos llamadas en `__post_init__` y `correr`)
@@ -80,7 +80,7 @@ En `tests/test_alcance.py`: `test_un_puerto_fuera_de_rango_es_regla_invalida` �
 
 ---
 
-## Tarea 2: El barrido se puede abortar
+## Task 2: El barrido se puede abortar
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/dast_estrategias.py` (`Contexto`, excepción nueva)
@@ -122,7 +122,7 @@ En `tests/test_tui.py`: `test_b_con_un_barrido_corriendo_lo_aborta` — con `app
 
 ---
 
-## Tarea 3: El contrato de una estrategia, declarado y validado
+## Task 3: El contrato de una estrategia, declarado y validado
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/dast_estrategias.py` (Protocol + validador)
@@ -172,7 +172,7 @@ def test_peticiones_que_no_es_un_entero_positivo_se_rechaza():   # Review Focus 
 
 ---
 
-## Tarea 4: Un cuerpo binario sobrevive al barrido
+## Task 4: Un cuerpo binario sobrevive al barrido
 
 **Files:**
 - Modify: `src/luzxfer/core/models.py` (`Request`)
@@ -187,7 +187,7 @@ def test_peticiones_que_no_es_un_entero_positivo_se_rechaza():   # Review Focus 
 - Produces: `repeater.send_raw(texto: str | bytes, ...)` y `dast_puntos.puntos(crudo: str | bytes)`.
 - Produces: `dast_puntos.con_payload(crudo: str | bytes, punto, payload: str) -> str | bytes` — **devuelve el mismo tipo que recibió**. Con `bytes`, el cuerpo solo se toca si el punto está dentro de él: un punto en `query`, `cabecera`, `cookie` o `ruta` lo deja byte a byte igual. `multipart` se reconstruye partiendo por el boundary **en bytes**.
 - `dast_puntos._partes` y `dast._url_de` se ensanchan a `str | bytes`, que les sale gratis en cuanto `parse_raw` acepta los dos.
-- `Escaneo.crudo: str | bytes`; `app.py` le pasará `raw_bytes()` en la Tarea 7.
+- `Escaneo.crudo: str | bytes`; `app.py` le pasará `raw_bytes()` en la Task 7.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -220,7 +220,7 @@ En `tests/test_cuerpo.py`: `test_raw_bytes_no_decodifica_el_cuerpo` — `Request
 
 ---
 
-## Tarea 5: El editor avisa cuando el cuerpo no es texto
+## Task 5: El editor avisa cuando el cuerpo no es texto
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/cuerpo.py` (recibe el predicado)
@@ -230,7 +230,7 @@ En `tests/test_cuerpo.py`: `test_raw_bytes_no_decodifica_el_cuerpo` — `Request
 
 **Interfaces:**
 - Produces: `cuerpo.es_texto(datos: bytes) -> bool` — cierto si `datos` decodifica como UTF-8 sin pérdida. **No es una función nueva: es `exportar._es_texto`, que ya existe en `exportar.py:63`, movido a `cuerpo.py` y hecho público.** `exportar` lo importa de ahí. Dos predicados con el mismo criterio en dos archivos es exactamente la clase de duplicado que este proyecto ya pagó con el brotli (`CODIFICACIONES_LEGIBLES` existe por eso).
-- Consumes: `Request.raw_bytes()` de la Tarea 4, que es lo que `a_crudo` usa para que el volcado de una subida binaria no salga mutilado.
+- Consumes: `Request.raw_bytes()` de la Task 4, que es lo que `a_crudo` usa para que el volcado de una subida binaria no salga mutilado.
 - La pantalla del repeater gana un `Static(id="rep-aviso")` dentro de `#rep-caja`, bajo `#rep-titulo`, con su regla en `styles.tcss`. Muestra el aviso mientras el cuerpo cargado no sea texto —visible, no un `notify` que se va— y **no bloquea el envío** (regla 4: el analista manda; ver cuestión abierta 4 del spec).
 
 - [ ] **Step 1: Write the failing tests**
@@ -261,7 +261,7 @@ def test_a_crudo_no_mutila_un_cuerpo_binario():
 
 ---
 
-## Tarea 6: Contadores y cota fiables
+## Task 6: Contadores y cota fiables
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/dast.py` (`Escaneo.enviadas`, `correr`, `total`)
@@ -272,7 +272,7 @@ def test_a_crudo_no_mutila_un_cuerpo_binario():
 - Produces: `EstrategiaPayloads.peticiones` devuelve `len(payloads) + (1 if self.ignorar_error_nuevo else 0)`: la cota incluye el baseline que la estrategia puede pedir.
 - Produces: `Contexto` protege `_cache` con un `threading.Lock` compartido por punto, de modo que el baseline se pide **una** vez aunque dos estrategias del mismo punto corran a la vez.
 - Produces: `Escaneo.enviadas` se incrementa bajo cerrojo.
-- Produces: `EstrategiaPayloads.evalua_con_payload: Callable[[str, int, dict, str], str | None] | None = None`. Si está puesto, `probar()` lo usa en lugar de `evalua` y le pasa además el payload que acaba de mandar. `reflejo` pasa a usarlo, y para eso `evalua` gana el default `None` (es el último campo sin default, así que el orden del dataclass aguanta). `probar()` usa `evalua_con_payload` si está, y `evalua` si no. **La firma de `evalua` no cambia**: es la que los plugins importan desde la primera versión, y romperla por un mensaje más exacto sería cambiar el contrato publicado para arreglar una etiqueta. `validar()` de la Tarea 3 no se entera: `evalua` es de `EstrategiaPayloads`, no del protocolo `Estrategia`.
+- Produces: `EstrategiaPayloads.evalua_con_payload: Callable[[str, int, dict, str], str | None] | None = None`. Si está puesto, `probar()` lo usa en lugar de `evalua` y le pasa además el payload que acaba de mandar. `reflejo` pasa a usarlo, y para eso `evalua` gana el default `None` (es el último campo sin default, así que el orden del dataclass aguanta). `probar()` usa `evalua_con_payload` si está, y `evalua` si no. **La firma de `evalua` no cambia**: es la que los plugins importan desde la primera versión, y romperla por un mensaje más exacto sería cambiar el contrato publicado para arreglar una etiqueta. `validar()` de la Task 3 no se entera: `evalua` es de `EstrategiaPayloads`, no del protocolo `Estrategia`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -302,7 +302,7 @@ def test_el_motivo_nombra_el_payload_que_se_mando():
 
 ---
 
-## Tarea 7: La decisión del barrido sale de `app.py`
+## Task 7: La decisión del barrido sale de `app.py`
 
 **Files:**
 - Modify: `src/luzxfer/core/tools/dast.py` (`preparar`)
@@ -311,7 +311,7 @@ def test_el_motivo_nombra_el_payload_que_se_mando():
 
 **Interfaces:**
 - Produces: `dast.preparar(flujo: Flow, alcance: Alcance, *, pruebas_extra: list = ()) -> Escaneo`. Decide el `crudo` (`flujo.request.raw_bytes()`) y el `tls` (del esquema de `flujo.request.url`), y construye el `Escaneo`. Lanza `FueraDeAlcance` o `SinPuntos` como hoy.
-- `action_barrido` queda con lo que es de la interfaz: el guardia de «ya corre» (ahora aborta, Tarea 2), el protocolo de dos pulsaciones, el aviso con la cota y el arranque del worker. No vuelve a mirar `request.url` ni a construir un `Escaneo` a mano.
+- `action_barrido` queda con lo que es de la interfaz: el guardia de «ya corre» (ahora aborta, Task 2), el protocolo de dos pulsaciones, el aviso con la cota y el arranque del worker. No vuelve a mirar `request.url` ni a construir un `Escaneo` a mano.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -336,15 +336,21 @@ En `tests/test_tui.py`, el test que ya existe de las dos pulsaciones de `b` sigu
 
 - [ ] **Step 3: Implementar** `preparar` en `dast.py` y recortar `action_barrido` para que la llame.
 
-- [ ] **Step 4: Run green.** Comprobar además que el archivo de tests nuevo no importa Textual: `! grep -q textual tests/test_dast.py`.
+- [ ] **Step 4: Run green.** Comprobar además la restricción que esta tarea existe para servir —que `core/` no arrastre `tui/`— con:
+
+```bash
+./venv/bin/python -c "import sys, luzxfer.core.tools.dast; assert 'textual' not in sys.modules"
+```
+
+No se usa un `grep` de textual sobre `tests/test_dast.py`: ese archivo ya importa Textual en dos tests viejos de integración (líneas 275 y 307) y eso no es deuda de esta tarea. Los tres tests nuevos de `preparar` son de núcleo puro por construcción.
 
 - [ ] **Step 5: Commit** — `refactor(dast): la decision del barrido sale de la interfaz`.
 
 ---
 
-## Tarea 8: App vulnerable propia (adelanta E1)
+## Task 8: App vulnerable propia (adelanta E1)
 
-Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE E, Tarea E1. Se ejecuta **tal como está escrita ahí**, con una sola acotación: las clases del oráculo son las cinco familias que hoy existen (`reflejo`, `sqli_error`, `redireccion`, `traversal`, `sqli_boolean`), no las 16 de la matriz. Las demás se añaden cuando su familia exista.
+Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE E, Task E1. Se ejecuta **tal como está escrita ahí**, con una sola acotación: las clases del oráculo son las cinco familias que hoy existen (`reflejo`, `sqli_error`, `redireccion`, `traversal`, `sqli_boolean`), no las 16 de la matriz. Las demás se añaden cuando su familia exista.
 
 **Files:**
 - Create: `validacion/objetivo/app.py`, `validacion/objetivo/oraculo.json`, `validacion/__init__.py`
@@ -363,19 +369,19 @@ Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE
 
 ---
 
-## Tarea 9: Runner de efectividad y score de Youden (adelanta E2)
+## Task 9: Runner de efectividad y score de Youden (adelanta E2)
 
-Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE E, Tarea E2. Acotación: el umbral de ≥90 del spec del DAST **no** es criterio de aceptación aquí. El entregable es el instrumento y la línea base que imprima.
+Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE E, Task E2. Acotación: el umbral de ≥90 del spec del DAST **no** es criterio de aceptación aquí. El entregable es el instrumento y la línea base que imprima.
 
 **Files:**
 - Create: `validacion/efectividad.py`, `validacion/README.md`
 - Test: `tests/test_efectividad.py`
 
 **Interfaces:**
-- Consumes: `dast.Escaneo` / `dast.preparar` (Tarea 7), `validacion.objetivo.app` y `oraculo.json` (Tarea 8).
+- Consumes: `dast.Escaneo` / `dast.preparar` (Task 7), `validacion.objetivo.app` y `oraculo.json` (Task 8).
 - Produces: `puntuar(url, alcance, oraculo, *, estrategias) -> Reporte`. `Reporte` con `por_clase: dict[str, tuple[float, float, int]]` (tpr, fpr, n), `youden: float`, `score: int` (`round((tpr_medio + (1 - fpr_medio) - 1) * 100)`) y `markdown() -> str`. Cruza los candidatos del `Escaneo` con el oráculo por `(clase, ruta)`.
 
-- [ ] **Step 1: Write the failing tests** — `test_youden_perfecto_da_100` (oráculo donde todo TP se detecta y ningún FP dispara), `test_un_fp_baja_la_especificidad`, `test_el_reporte_lista_tpr_y_fpr_por_clase`. Con un `Escaneo` real contra la app de la Tarea 8.
+- [ ] **Step 1: Write the failing tests** — `test_youden_perfecto_da_100` (oráculo donde todo TP se detecta y ningún FP dispara), `test_un_fp_baja_la_especificidad`, `test_el_reporte_lista_tpr_y_fpr_por_clase`. Con un `Escaneo` real contra la app de la Task 8.
 - [ ] **Step 2: Run red.**
 - [ ] **Step 3: Implementar** `puntuar`, `Reporte` y `markdown`.
 - [ ] **Step 4: Run green**, y correr el runner una vez para dejar el score actual anotado: es la línea base del proyecto.
@@ -383,7 +389,7 @@ Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE
 
 ---
 
-## Tarea 10: La documentación deja de mentir
+## Task 10: La documentación deja de mentir
 
 **Files:**
 - Modify: `README.md` §«Barrido activo (DAST)»
@@ -395,7 +401,7 @@ Especificación original: `docs/superpowers/plans/2026-11-02-dast-10x.md` §FASE
 
 - [ ] **Step 1: Corregir el README.** Hoy dice literalmente «JSON todavía no se inyecta» (falso desde 0.12.0) y lista 4 familias «sobre los parámetros de la query y de un cuerpo de formulario». Son 5 familias sobre query, cuerpo, JSON, cabeceras, cookies, ruta y multipart. Añadir que `b` aborta y que las cookies de sesión no se fuzzean.
 - [ ] **Step 2: Poner `progress.md` al día.** Hoy encabeza «luzxfer 0.6.0» con 550 tests y última verificación 2026-11-01: siete versiones menores por detrás. Rehacer «Verificado hoy» con los números reales de esta rama y mover a «hecho» las deudas que este plan cierra.
-- [ ] **Step 3: Anotar en la bitácora de `direccion.md`** la entrada de esta consolidación, y que **el modo headless es lo siguiente** y tendrá su propio spec (es la consecuencia de la Tarea 7 y de la regla 2).
+- [ ] **Step 3: Anotar en la bitácora de `direccion.md`** la entrada de esta consolidación, y que **el modo headless es lo siguiente** y tendrá su propio spec (es la consecuencia de la Task 7 y de la regla 2).
 - [ ] **Step 4: Verificar.** `./venv/bin/python -m pytest` verde, `ruff check src tests validacion` limpio, y `./venv/bin/luzxfer --version` concuerda con `pyproject.toml`. Subir a `0.14.0`: cambia el comportamiento por defecto del barrido (abortable, alcance distinto), que es el criterio de versionado que el CHANGELOG declara.
 - [ ] **Step 5: Commit** — `docs: README, progress y bitacora al dia (v0.14.0)`.
 
