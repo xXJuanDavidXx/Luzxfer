@@ -215,3 +215,17 @@ async def test_el_tls_se_hereda_en_la_repeticion():
         await pilot.pause()
         assert app.store.list_repeticiones()[-1]["tls"], \
             "el flujo era https: la repeticion tiene que ir por TLS"
+
+
+async def test_un_host_con_puerto_ilegible_se_etiqueta_con_el_destino_real():
+    """`Host: otro:abc` sale al host `otro` (el socket conserva el host y
+    descarta el puerto), asi que el ataque no puede archivarse contra el
+    host del flujo original ni heredar su esquema."""
+    app = LuzxferApp(arrancar_motor=False)
+    async with app.run_test(size=(140, 44)) as pilot:
+        pant = await _intruder_con_un_resultado(pilot, app)
+        pant.query_one("#int-editor", TextArea).text = (
+            "GET /x?q=§X§ HTTP/1.1\r\nHost: otro:abc\r\n\r\n")
+        await pilot.pause()
+        assert pant._etiqueta_destino() == "otro"
+        assert pant._tls() is None, "otro host: el esquema del flujo no se hereda"
