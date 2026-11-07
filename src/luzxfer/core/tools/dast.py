@@ -36,7 +36,7 @@ from .dast_estrategias import (
     Hallazgo,
     Prueba,
 )
-from .dast_puntos import Punto, _partes, con_payload, puntos
+from .dast_puntos import Punto, con_payload, puntos
 from .ritmo import Acelerador
 
 # Un marcador que no sale por casualidad en una respuesta y que no lleva
@@ -184,7 +184,7 @@ class Escaneo:
                 "cuenta y no sale sin un alcance que lo autorice: pon uno "
                 "con la tecla a."
             )
-        url = _url_de(self.crudo)
+        url = _url_de(self.crudo, tls=self.tls)
         if not self.alcance.dentro(url):
             raise FueraDeAlcance(
                 f"{url} esta fuera del alcance. Si de verdad entra en el "
@@ -233,7 +233,7 @@ class Escaneo:
         """
         acelerador = Acelerador(self.por_segundo)
         hallazgos: list[Finding] = []
-        base = _url_de(self.crudo).split("?")[0]
+        base = _url_de(self.crudo, tls=self.tls).split("?")[0]
 
         # la unidad de trabajo es (punto, estrategia): cuantas peticiones
         # manda cada estrategia lo decide ella, que es justo lo que el
@@ -293,17 +293,22 @@ class Escaneo:
         return hallazgos
 
 
-def _url_de(crudo: str) -> str:
-    """La URL a la que iria esa peticion cruda."""
+def _url_de(crudo: str, *, tls: bool | None = None) -> str:
+    """La URL a la que iria esa peticion cruda, con el esquema con que saldria.
+
+    El destino lo decide `resolver_destino`, la misma funcion que elige el
+    socket: si el alcance mirara otra cosa, una regla del puerto 80 podria
+    autorizar un barrido que sale por TLS al 443. Un puerto explicito que
+    no es el del esquema se conserva en la autoridad.
+    """
     try:
-        _m, _c, _q, _v, cabeceras, _b = _partes(crudo)
+        _m, ruta, _v, cabeceras, _b = repeater.parse_raw(crudo)
     except repeater.ErrorPeticion:
         return ""
-    destino = repeater.destino_de(cabeceras)
-    if destino is None:
+    host, puerto, usar_tls = repeater.resolver_destino(None, None, tls, cabeceras)
+    if not host:
         return ""
-    host, puerto = destino
-    esquema = "https" if puerto == 443 else "http"
-    autoridad = host if puerto in (80, 443) else f"{host}:{puerto}"
-    ruta = repeater.parse_raw(crudo)[1]
+    esquema = "https" if usar_tls else "http"
+    por_defecto = 443 if usar_tls else 80
+    autoridad = host if puerto == por_defecto else f"{host}:{puerto}"
     return f"{esquema}://{autoridad}{ruta}"

@@ -351,3 +351,22 @@ async def test_los_hallazgos_del_dast_no_se_confirman_solos(eco):
         await pilot.pause(0.2)
         dast_f = [f for f in app.store.list_findings() if f.kind == "DAST"]
         assert dast_f and not any(f.confirmed for f in dast_f)
+
+
+# ------------------------------------- el alcance mira el destino real
+def test_el_alcance_mira_el_esquema_del_destino_real():
+    crudo = "GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.test\r\n\r\n"
+    assert dast._url_de(crudo, tls=True) == "https://objetivo.test/buscar?q=1"
+    assert dast._url_de(crudo, tls=False) == "http://objetivo.test/buscar?q=1"
+
+
+def test_un_barrido_tls_no_lo_autoriza_una_regla_del_puerto_80():
+    crudo = "GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.test\r\n\r\n"
+    with pytest.raises(dast.FueraDeAlcance):
+        dast.Escaneo(crudo, alc.Alcance.desde_texto("+objetivo.test:80"), tls=True)
+    dast.Escaneo(crudo, alc.Alcance.desde_texto("+objetivo.test:443"), tls=True)
+
+
+def test_un_lab_https_en_puerto_no_estandar_entra_por_su_puerto():
+    crudo = "GET /x?q=1 HTTP/1.1\r\nHost: objetivo.test:8443\r\n\r\n"
+    assert dast._url_de(crudo, tls=True) == "https://objetivo.test:8443/x?q=1"

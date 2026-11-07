@@ -358,3 +358,9 @@ async def test_el_filtro_del_historial_se_alterna_y_se_guarda(tmp_path):
     async with otra.run_test() as pilot:
         await pilot.pause()
         assert otra.solo_alcance is True
+
+
+@pytest.mark.parametrize("texto", ["+host:99999", "+host:-1", "+host:0"])
+def test_un_puerto_fuera_de_rango_es_regla_invalida(texto):
+    with pytest.raises(alcance.ReglaInvalida):
+        alcance.Regla.desde_texto(texto)

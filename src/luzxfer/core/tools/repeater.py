@@ -63,6 +63,11 @@ def parse_raw(texto: str) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
 
 
 def destino_de(cabeceras: list[tuple[str, str]]) -> tuple[str, int] | None:
+    """(host, puerto) del Host, o None si no hay Host o su puerto es ilegible.
+
+    Un puerto ilegible no se inventa como 80, igual que en `_destino_y_puerto`:
+    quien decide a donde se sale no puede apoyarse en un destino adivinado.
+    """
     for k, v in cabeceras:
         if k.lower() == "host":
             v = v.strip()
@@ -71,7 +76,7 @@ def destino_de(cabeceras: list[tuple[str, str]]) -> tuple[str, int] | None:
                 try:
                     return h, int(p)
                 except ValueError:
-                    return h, 80
+                    return None
             return v, 80
     return None
 
