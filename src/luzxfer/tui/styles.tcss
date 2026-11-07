@@ -150,6 +150,14 @@ RepeaterScreen {
     margin-bottom: 1;
 }
 
+/* Como #pay-aviso: en el color de peligro y sin altura fija, porque el texto
+   cambia de largo con el ancho de la pantalla. Se oculta con display. */
+#rep-aviso {
+    height: auto;
+    color: $lx-peligro;
+    margin-bottom: 1;
+}
+
 .rep-editor {
     height: 1fr;
     background: $lx-fondo;

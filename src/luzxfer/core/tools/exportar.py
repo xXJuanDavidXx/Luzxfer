@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 
 from ..models import Flow, Request
+from .cuerpo import es_texto
 
 # Cabeceras que curl pone solas y que, repetidas, se mandan dos veces.
 # No se quita ninguna: se avisa. Decidir por el analista que una
@@ -60,20 +61,9 @@ def _citar(texto: str) -> str:
     return "'" + texto.replace("'", "'\\''") + "'"
 
 
-def _es_texto(datos: bytes) -> bool:
-    """Si estos bytes se pueden poner entre comillas sin romperlos.
-
-    No vale con que decodifiquen: un NUL pasa por utf-8 y el shell lo
-    corta ahi, asi que el comando mandaria un cuerpo truncado sin decir
-    nada.
-    """
-    if b"\x00" in datos:
-        return False
-    try:
-        datos.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
+# El criterio vive en `cuerpo`: el editor del repeater avisa con el mismo, y dos
+# predicados acaban discrepando (como pasaba con las codificaciones).
+_es_texto = es_texto
 
 
 def a_curl(peticion: Request, *, insecure: bool = False) -> str:
@@ -143,7 +133,13 @@ def a_crudo(flujo: Flow, *, lado: str = "peticion") -> str:
     `raw()` por su cuenta y que cada pantalla lo haga distinto.
     """
     if lado == "peticion":
-        return flujo.request.raw()
+        pet = flujo.request
+        if es_texto(pet.body):
+            return pet.raw()
+        # `raw()` decodifica en utf-8 con reemplazo y un PNG salia mutilado.
+        # latin-1 asigna un caracter a cada byte, asi que es reversible: quien
+        # lo recodifique en latin-1 recupera exactamente lo que viajo.
+        return pet.raw_bytes().decode("latin-1")
     r = flujo.response
     if r is None:
         return "(sin respuesta)"

@@ -277,3 +277,9 @@ def test_raw_bytes_no_decodifica_el_cuerpo():
                 headers=[("Host", "o.com")], body=png)
     assert png in r.raw_bytes()
     assert png not in r.raw().encode()
+
+
+def test_es_texto_distingue_utf8_de_binario():
+    assert cuerpo.es_texto("héllo".encode())
+    assert not cuerpo.es_texto(b"\x89PNG\r\n\x1a\n\xff\xfe")
+    assert not cuerpo.es_texto(b"hola\x00mundo"), "un NUL pasa por utf-8 pero no es texto"

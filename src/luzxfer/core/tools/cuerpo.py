@@ -24,6 +24,23 @@ import json
 
 from ..models import charset_de
 
+
+def es_texto(datos: bytes) -> bool:
+    """Si estos bytes son texto que se puede mostrar o citar sin romperlos.
+
+    No vale con que decodifiquen: un NUL pasa por utf-8 y el shell lo corta
+    ahi, asi que un comando mandaria un cuerpo truncado sin decir nada. Lo
+    usan la exportacion a curl y el aviso del editor del repeater: que sea
+    una sola funcion es lo que evita que una calle lo que la otra avisa.
+    """
+    if b"\x00" in datos:
+        return False
+    try:
+        datos.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
 # Lo que se trata como texto aunque el tipo no empiece por text/.
 MARCAS_DE_TEXTO = (
     "json", "xml", "javascript", "ecmascript", "csv",

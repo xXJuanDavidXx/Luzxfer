@@ -335,3 +335,23 @@ async def test_el_texto_se_puede_seleccionar():
 
         editor = app.screen.query_one("#exp-texto", TextArea)
         assert editor.read_only, "no se edita, pero se selecciona"
+
+
+def test_exportar_sigue_usando_un_solo_predicado():
+    # dos criterios para "es texto" en dos archivos acaban discrepando, y
+    # entonces una pantalla avisa de lo que la otra exporta sin avisar
+    from luzxfer.core.tools import cuerpo
+    assert exportar._es_texto is cuerpo.es_texto
+
+
+def test_a_crudo_no_mutila_un_cuerpo_binario():
+    png = b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01gato"
+    f = Flow(request=_peticion(method="POST", body=png,
+                               headers=[("Host", "o.com")]))
+    assert png in exportar.a_crudo(f).encode("latin-1", "replace")
+
+
+def test_a_crudo_no_cambia_un_cuerpo_de_texto():
+    f = Flow(request=_peticion(method="POST", body="héllo".encode(),
+                               headers=[("Host", "o.com")]))
+    assert exportar.a_crudo(f).endswith("héllo")

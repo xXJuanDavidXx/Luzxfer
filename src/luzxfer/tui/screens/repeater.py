@@ -18,9 +18,28 @@ from textual.widgets import Button, Static, TabbedContent, TabPane, TextArea
 from ...core.models import Flow
 from ...core.tools import cuerpo as fmt
 from ...core.tools import repeater
+from ...core.tools.cuerpo import es_texto
 from ..paleta import P
 
 MAX_SALTOS = 5
+
+AVISO_BINARIO = (
+    "El cuerpo es binario y el editor solo muestra texto: los bytes que no lo "
+    "son aparecen como \ufffd y se envian asi. Enviar no se bloquea, pero lo "
+    "que viaje no sera el original."
+)
+
+
+def cuerpo_no_es_texto(crudo: str) -> bool:
+    """Si el cuerpo del texto del editor ya no se puede tratar como texto.
+
+    El editor recibe `str`, y un byte invalido se convirtio en U+FFFD al
+    cargarlo: es la huella que queda. Un NUL tampoco es texto, aunque el
+    editor lo conserve. Se mira lo que hay en el editor y no la peticion de
+    origen porque una pestaña recuperada del disco ya no la tiene.
+    """
+    cuerpo = crudo.partition("\r\n\r\n")[2] or crudo.partition("\n\n")[2]
+    return "\ufffd" in cuerpo or not es_texto(cuerpo.encode("utf-8", "replace"))
 
 
 def titulo_de(crudo: str) -> str:
@@ -55,6 +74,7 @@ class RepeaterScreen(ModalScreen):
     def compose(self) -> ComposeResult:
         with Vertical(id="rep-caja"):
             yield Static("", id="rep-titulo")
+            yield Static("", id="rep-aviso")
             yield TabbedContent(id="rep-tabs")
             with Horizontal(id="rep-barra"):
                 yield Button("enviar", variant="primary", id="rep-enviar")
@@ -70,9 +90,28 @@ class RepeaterScreen(ModalScreen):
         for fila in self.store.list_repeticiones():
             self._anadir_pane(fila)
         self._pintar_titulo()
+        self._pintar_aviso()
         ed = self.editor_actual()
         if ed is not None:
             ed.focus()
+
+    def _pintar_aviso(self) -> None:
+        """Visible mientras el editor tenga un cuerpo que no es texto.
+
+        No es un `notify`: se va a los pocos segundos y el analista puede
+        estar mirando otra cosa. Tampoco bloquea el envio (regla 4).
+        """
+        aviso = self.query_one("#rep-aviso", Static)
+        ed = self.editor_actual()
+        malo = ed is not None and cuerpo_no_es_texto(ed.text)
+        aviso.update(Text(AVISO_BINARIO, style=P.peligro) if malo else "")
+        aviso.display = malo
+
+    def on_text_area_changed(self, _ev: TextArea.Changed) -> None:
+        self._pintar_aviso()
+
+    def on_tabbed_content_tab_activated(self, _ev: TabbedContent.TabActivated) -> None:
+        self._pintar_aviso()
 
     def _anadir_pane(self, fila: dict) -> None:
         rid = fila["id"]

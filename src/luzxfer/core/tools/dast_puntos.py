@@ -300,7 +300,9 @@ def con_payload(crudo: str | bytes, punto: Punto, payload: str) -> str | bytes:
         camino_url = "/".join(trozos)
     elif punto.donde == "multipart":
         boundary = _boundary(cabeceras)
-        nuevo_cuerpo = _multipart_con(cuerpo, boundary, punto, payload)
+        nuevo_cuerpo = _multipart_con(
+            cuerpo, boundary, punto, payload,
+            "latin-1" if isinstance(crudo, bytes) else "utf-8")
         if nuevo_cuerpo is not None:
             cuerpo = nuevo_cuerpo
             cabeceras = _con_largo(cabeceras, len(cuerpo))
@@ -324,7 +326,8 @@ def con_payload(crudo: str | bytes, punto: Punto, payload: str) -> str | bytes:
     return cabeza + cuerpo.decode("utf-8", "replace")
 
 
-def _multipart_con(cuerpo: bytes, boundary: str, punto, payload: str) -> bytes | None:
+def _multipart_con(cuerpo: bytes, boundary: str, punto, payload: str,
+                   codificacion: str = "latin-1") -> bytes | None:
     """El cuerpo multipart con el valor de esa parte sustituido.
 
     Se reconstruye por bloques en vez de con un reemplazo de texto: el
@@ -334,10 +337,16 @@ def _multipart_con(cuerpo: bytes, boundary: str, punto, payload: str) -> bytes |
     Se parte en bytes: las otras partes se copian tal cual, y una de ellas
     puede ser un archivo. El payload si es texto —lo escribio una persona o
     una estrategia—, asi que va en utf-8.
+
+    `codificacion` es la del boundary dentro del cuerpo: el carril `str`
+    lo escribio con utf-8 y el de `bytes` lo trae tal cual (latin-1). Un
+    boundary no ASCII incumple la RFC 2046, pero esta herramienta existe
+    para probar justo eso, y buscarlo con la codificacion equivocada no lo
+    encontraba: la peticion salia sin payload y contaba como prueba limpia.
     """
     if not boundary:
         return None
-    sep = f"--{boundary}".encode("latin-1", "replace")
+    sep = f"--{boundary}".encode(codificacion, "replace")
     bloques = cuerpo.split(sep)
     if not 0 <= punto.indice < len(bloques):
         return None

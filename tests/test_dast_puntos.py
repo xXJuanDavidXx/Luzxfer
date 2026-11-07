@@ -362,3 +362,18 @@ def test_con_payload_devuelve_el_tipo_que_recibio():
     ps = next(x for x in puntos(crudo_str) if x.donde == "query")
     assert isinstance(con_payload(_MULTI_BIN, pb, "X"), bytes)
     assert isinstance(con_payload(crudo_str, ps, "X"), str)
+
+
+def test_un_boundary_no_ascii_en_str_se_inyecta_igual():
+    # el cuerpo `str` viaja como utf-8; buscar el separador en latin-1 no
+    # lo encontraba y la peticion salia SIN el payload, que el barrido
+    # contaba como una prueba limpia: un falso negativo silencioso
+    crudo = (
+        "POST /s HTTP/1.1\r\nHost: o.com\r\n"
+        "Content-Type: multipart/form-data; boundary=fronterañ\r\n"
+        "Content-Length: 1\r\n\r\n"
+        '--fronterañ\r\nContent-Disposition: form-data; name="q"\r\n\r\nhola\r\n'
+        "--fronterañ--\r\n"
+    )
+    p = next(x for x in puntos(crudo) if x.donde == "multipart")
+    assert "\r\n\r\nPAYLOAD\r\n" in con_payload(crudo, p, "PAYLOAD")
