@@ -132,6 +132,11 @@ responde.
 | `v` | confirmar el candidato seleccionado como hallazgo |
 | `a` | alcance: qué entra en el contrato |
 | `o` | ver solo el alcance, o todo el tráfico |
+| `O` | ordenar el historial por código, tamaño o tiempo (o clic en la columna) |
+| `f3` | buscar dentro de la respuesta; también en el repeater |
+| `z` | ampliar el detalle, luego el historial, y volver |
+| `+` `-` | alto del detalle (o arrastra la línea con el ratón) |
+| `>` `<` | ancho del panel izquierdo del detalle (o arrastra la línea) |
 | `e` | mapa del sitio |
 | `x` | interceptar: parar las peticiones antes de que salgan |
 | `b` | barrido activo sobre el flujo seleccionado |
@@ -492,7 +497,8 @@ puede disparar el barrido activo.
 
 Al guardar tu primer alcance, el historial y los candidatos pasan a mostrar
 solo ese objetivo; `o` alterna con todo el tráfico. La cobertura y el informe
-solo cuentan candidatos del alcance, si hay uno.
+solo cuentan candidatos del alcance, si hay uno, y la interceptación solo
+para peticiones de tu objetivo.
 
 Dos reglas, una por cada forma de equivocarse:
 

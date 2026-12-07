@@ -21,10 +21,15 @@ silencio, es peor que dejar pasar algo que quizá quería mirar.
 """
 from __future__ import annotations
 
+import gzip
 import itertools
 import threading
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from ..models import Response
+from .cuerpo import es_binario, es_texto
 
 SOLTAR = "soltar"
 DESCARTAR = "descartar"
@@ -32,11 +37,62 @@ DESCARTAR = "descartar"
 TIMEOUT_DEFECTO = 120.0
 
 
+def _valor(cabeceras, nombre: str) -> str:
+    return next((v for k, v in cabeceras if k.lower() == nombre), "")
+
+
+def _descomprimido(cabeceras, cuerpo: bytes) -> bytes | None:
+    """El cuerpo en claro, si venia comprimido y dentro hay texto."""
+    if not cuerpo or _valor(cabeceras, "content-encoding").strip().lower() not in (
+            "gzip", "x-gzip", "deflate"):
+        return None
+    claro = Response(status=0, headers=list(cabeceras), body=cuerpo).decoded_body()
+    return claro if claro != cuerpo and es_texto(claro) else None
+
+
+def cuerpo_visible(cabeceras, cuerpo: bytes) -> str:
+    """El cuerpo de una peticion como se puede leer y editar.
+
+    Comprimido se ensena en claro. Si es binario va una linea que lo dice:
+    una pantalla de simbolos no se lee ni se edita. Un multipart se ensena
+    aunque lleve un archivo, porque sus campos de texto si interesan.
+    """
+    claro = _descomprimido(cabeceras, cuerpo)
+    if claro is not None:
+        return claro.decode("utf-8")
+    tipo = _valor(cabeceras, "content-type")
+    if (not es_texto(cuerpo) and es_binario(tipo, cuerpo)
+            and "multipart" not in tipo.lower()):
+        return (f"[cuerpo binario de {len(cuerpo)} bytes: sale intacto si no "
+                f"tocas esta linea]")
+    return cuerpo.decode("utf-8", "replace")
+
+
+def cuerpo_editado(cabeceras_antes, original: bytes, cabeceras, visto: bytes) -> bytes:
+    """Lo que tiene que viajar, a partir de lo que quedo en el editor.
+
+    Sin tocar vuelven los bytes originales. Si se edito un cuerpo que venia
+    comprimido, se comprime otra vez segun lo que digan AHORA las cabeceras:
+    quien borro Content-Encoding quiere mandarlo en claro.
+    """
+    if visto == cuerpo_visible(cabeceras_antes, original).encode("utf-8"):
+        return original
+    if _descomprimido(cabeceras_antes, original) is not None:
+        enc = _valor(cabeceras, "content-encoding").strip().lower()
+        if enc in ("gzip", "x-gzip"):
+            return gzip.compress(visto)
+        if enc == "deflate":
+            return zlib.compress(visto)
+    return visto
+
+
 @dataclass(slots=True)
 class Detenida:
     """Una petición parada, esperando decisión."""
     id: int
     crudo: str
+    # en HTTP/2 no hay cabecera Host: sin esto no se sabe a donde va
+    url: str = ""
     evento: threading.Event = field(default_factory=threading.Event)
     accion: str = SOLTAR
     editado: str | None = None
@@ -63,17 +119,20 @@ class Interceptor:
         al_detener: Callable[[Detenida], None] | None = None,
         *,
         timeout: float = TIMEOUT_DEFECTO,
+        interesa: Callable[[str], bool] | None = None,
     ):
         self.activa = False
         self.timeout = timeout
         self.al_detener = al_detener
+        # que URLs se paran. None = todas
+        self.interesa = interesa
         self._paradas: dict[int, Detenida] = {}
         self._lock = threading.Lock()
         self._contador = itertools.count(1)
         self._cerrado = False
 
     # ------------------------------------------------- desde el motor
-    def detener(self, crudo: str) -> str | None:
+    def detener(self, crudo: str, url: str = "") -> str | None:
         """Para la petición y espera. Devuelve lo que hay que mandar.
 
         None significa descartarla. Llamar a esto con la interceptación
@@ -81,8 +140,10 @@ class Interceptor:
         """
         if not self.activa or self._cerrado:
             return crudo
+        if url and not self.para(url):
+            return crudo
 
-        d = Detenida(id=next(self._contador), crudo=crudo)
+        d = Detenida(id=next(self._contador), crudo=crudo, url=url)
         with self._lock:
             self._paradas[d.id] = d
 
@@ -106,6 +167,15 @@ class Interceptor:
         with self._lock:
             self._paradas.pop(d.id, None)
         return d.resultado
+
+    def para(self, url: str) -> bool:
+        """Si una peticion a esa URL se detiene."""
+        if not self.activa or self._cerrado:
+            return False
+        try:
+            return self.interesa is None or self.interesa(url)
+        except Exception:
+            return False                # ante la duda, sale
 
     # --------------------------------------------- desde la interfaz
     def pendientes(self) -> list[Detenida]:

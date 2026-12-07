@@ -106,6 +106,11 @@ class InterceptaScreen(ModalScreen):
             Text.assemble(
                 ("[ INTERCEPTACION: ON ]", f"bold {P.peligro}"),
                 (f"   cola: {en_cola}", P.acento if en_cola else P.tenue),
+                ("   solo tu alcance" if self.app.alcance.configurado else
+                 "   todo el trafico · pon un alcance con a para parar solo "
+                 "tu objetivo", P.info),
+                (f"\n{self.actual.url}" if self.actual and self.actual.url else "",
+                 P.texto),
             )
         )
 

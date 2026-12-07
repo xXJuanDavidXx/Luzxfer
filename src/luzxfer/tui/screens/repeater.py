@@ -20,6 +20,8 @@ from ...core.tools import cuerpo as fmt
 from ...core.tools import repeater
 from ...core.tools.cuerpo import es_texto
 from ..paleta import P, cabeza
+from ..resaltado import colorear
+from ..widgets import Buscador, Panel
 from .nota import NotaScreen
 
 MAX_SALTOS = 5
@@ -59,6 +61,7 @@ class RepeaterScreen(ModalScreen):
         Binding("escape", "cerrar", "cerrar"),
         Binding("ctrl+s", "enviar", "enviar", priority=True),
         Binding("ctrl+w", "cerrar_pestana", "cerrar pestaña", priority=True),
+        Binding("f3", "buscar", "buscar en la respuesta", priority=True),
         Binding("f2", "renombrar", "renombrar pestaña", priority=True),
         Binding("ctrl+f", "formatear", "formatear JSON", priority=True),
         Binding("ctrl+r", "alternar_saltos", "seguir redirecciones",
@@ -78,6 +81,7 @@ class RepeaterScreen(ModalScreen):
             yield Static("", id="rep-titulo")
             yield Static("", id="rep-aviso")
             yield TabbedContent(id="rep-tabs")
+            yield Buscador(self._panel_activo, id="rep-buscador")
             with Horizontal(id="rep-barra"):
                 yield Button("enviar", variant="primary", id="rep-enviar")
                 yield Button("formatear JSON", id="rep-formatear")
@@ -118,6 +122,7 @@ class RepeaterScreen(ModalScreen):
         self._pintar_aviso()
 
     def on_tabbed_content_tab_activated(self, _ev: TabbedContent.TabActivated) -> None:
+        self.query_one("#rep-buscador", Buscador).olvidar()
         self._pintar_aviso()
 
     def _anadir_pane(self, fila: dict) -> None:
@@ -132,9 +137,10 @@ class RepeaterScreen(ModalScreen):
         # a nada, que es por lo que la respuesta salia cortada.
         pane.mount(TextArea(fila["crudo"], id=f"ed-{rid}", soft_wrap=True,
                             classes="rep-editor"))
+        salida = Panel("", id=f"out-{rid}", classes="rep-salida")
+        salida.poner(self._respuesta_guardada(fila))
         pane.mount(VerticalScroll(
-            Static(self._respuesta_guardada(fila), id=f"out-{rid}",
-                   classes="rep-salida"),
+            salida,
             id=f"scroll-{rid}", classes="rep-scroll"))
         tabs.active = f"rep-{rid}"
 
@@ -159,7 +165,7 @@ class RepeaterScreen(ModalScreen):
                 # respuesta mas alta que el panel parece cortada, porque
                 # el foco se queda en el editor y no hay forma de
                 # desplazarla
-                ("   tab respuesta · ctrl+s enviar · f2 renombrar · "
+                ("   tab respuesta · ctrl+s enviar · f3 buscar · f2 renombrar · "
                  "ctrl+w cerrar pestaña · ctrl+f JSON · ctrl+r redirecciones · "
                  "esc salir", P.tenue),
             )
@@ -201,6 +207,13 @@ class RepeaterScreen(ModalScreen):
             self.dismiss()
             return
         self._pintar_titulo()
+
+    def _panel_activo(self) -> list[Panel]:
+        salida = self.salida_actual()
+        return [salida] if salida is not None else []
+
+    def action_buscar(self) -> None:
+        self.query_one("#rep-buscador", Buscador).abrir()
 
     def action_renombrar(self) -> None:
         rid = self._activa()
@@ -281,8 +294,9 @@ class RepeaterScreen(ModalScreen):
         # se busca en todas las pantallas: pudo cerrarse y volver a abrirse
         # mientras el servidor contestaba
         for pantalla in app.screen_stack:
-            for salida in pantalla.query(f"#out-{rid}").results(Static):
-                salida.update(texto)
+            for salida in pantalla.query(f"#out-{rid}").results(Panel):
+                salida.poner(texto)
+                pantalla.query_one("#rep-buscador", Buscador).olvidar()
 
     def _texto_respuesta(self, flujo: Flow) -> Text:
         if flujo.error or flujo.response is None:
@@ -304,7 +318,7 @@ class RepeaterScreen(ModalScreen):
         partes += [("\n", P.cuerpo), *cabeza(r.raw_headers()), ("\n\n", P.cuerpo)]
         if nota:
             partes.append((f"— {nota}\n\n", P.info))
-        partes.append((texto, P.cuerpo))
+        partes += colorear(texto, r.content_type, r.decoded_body())
         return Text.assemble(*partes)
 
     def action_formatear(self) -> None:

@@ -51,12 +51,23 @@ Footer > .footer-key--description {
 }
 
 #estado {
-    width: auto;
-    min-width: 34;
-    content-align: right middle;
+    width: 100%;
+    height: auto;
+    background: $lx-panel;
     color: $lx-secundario;
-    padding: 1 1 0 2;
+    padding: 0 1;
 }
+
+/* la linea entre paneles: se arrastra, y al pasar por encima se enciende */
+Divisor { color: $lx-separador; background: $lx-panel; }
+Divisor:hover { color: $lx-acento; }
+Divisor.-horizontal { height: 1; width: 100%; }
+Divisor.-vertical { width: 1; height: 100%; }
+
+Buscador { height: 1; background: $lx-elevado; padding: 0 1; }
+Buscador Input { width: 1fr; height: 1; border: none; padding: 0; background: $lx-elevado; }
+Buscador Input:focus { border: none; }
+Buscador .bus-cuenta { width: auto; padding-left: 2; }
 
 /* ---------------------------------------------------------------- tabla */
 #flujos {
@@ -87,9 +98,8 @@ Footer > .footer-key--description {
 
 /* -------------------------------------------------------------- detalle */
 #detalle {
-    height: 50%;
-    min-height: 8;
-    border-top: solid $lx-borde;
+    height: 1fr;
+    min-height: 5;
     background: $lx-modal;
 }
 
@@ -240,7 +250,6 @@ Button.-primary:hover {
 #hall-panel {
     width: 2fr;
     padding: 0 1;
-    border-left: solid $lx-borde;
     scrollbar-size: 1 1;
 }
 
@@ -536,8 +545,7 @@ Button.-primary:hover {
     border: round $lx-acento !important;
 }
 
-.-compacta #rep-barra, .-compacta #int-botones, .-compacta #btn-vista,
-.-compacta Header {
+.-compacta #rep-barra, .-compacta #int-botones, .-compacta #btn-vista {
     display: none;
 }
 

@@ -33,13 +33,16 @@ from ..paleta import P
 GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("moverse por el trafico",
      ("cursor_arriba", "cursor_abajo", "arriba", "abajo",
-      "foco_filtro", "buscar", "quitar_foco")),
+      "foco_filtro", "buscar", "ordenar", "quitar_foco")),
+    ("la pantalla",
+     ("buscar_panel", "ampliar", "mas_alto", "menos_alto", "mas_ancho",
+      "menos_ancho", "vista", "cuerpo")),
     ("herramientas",
      ("repeater", "repeater_enviar", "intruder", "interceptar",
       "barrido", "mapa", "alcance", "solo_alcance", "cobertura", "conversor",
       "comparar")),
     ("el flujo elegido",
-     ("marcar", "nota", "confirmar", "vista", "cuerpo", "exportar")),
+     ("marcar", "nota", "confirmar", "exportar")),
     ("la sesion",
      ("sesiones", "limpiar", "ayuda", "salir")),
 )
@@ -53,6 +56,10 @@ NOMBRES = {
     "comma": ",",
     "full_stop": ".",
     "space": "espacio",
+    "plus": "+",
+    "minus": "-",
+    "less_than_sign": "<",
+    "greater_than_sign": ">",
 }
 
 
