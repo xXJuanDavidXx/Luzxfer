@@ -36,7 +36,7 @@ GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
       "foco_filtro", "buscar", "quitar_foco")),
     ("herramientas",
      ("repeater", "repeater_enviar", "intruder", "interceptar",
-      "barrido", "mapa", "alcance", "cobertura", "conversor",
+      "barrido", "mapa", "alcance", "solo_alcance", "cobertura", "conversor",
       "comparar")),
     ("el flujo elegido",
      ("marcar", "nota", "confirmar", "vista", "cuerpo", "exportar")),

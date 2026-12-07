@@ -102,15 +102,15 @@ CREATE INDEX IF NOT EXISTS ix_res_largo  ON resultados(ataque_id, largo);
 -- Los estados de cobertura WSTG que pone una persona a mano. Los que
 -- salen de la evidencia no se guardan: se recalculan de los hallazgos,
 -- porque guardarlos seria tener dos verdades que pueden discrepar.
--- Las pestañas del repeater. Se guarda la PETICION, no la respuesta:
--- lo que cuesta veinte minutos de afinar es lo que escribiste tu, y la
--- respuesta se vuelve a pedir en un segundo.
+-- Las pestañas del repeater. La respuesta no se copia: `flujo_id` apunta
+-- al ultimo envio, que ya esta en el historial.
 CREATE TABLE IF NOT EXISTS repeticiones (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     creado REAL    NOT NULL,
     titulo TEXT    NOT NULL DEFAULT '',
     crudo  TEXT    NOT NULL,
-    tls    INTEGER NOT NULL DEFAULT 0
+    tls    INTEGER NOT NULL DEFAULT 0,
+    flujo_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS cobertura (
@@ -140,6 +140,12 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._con.executescript(ESQUEMA)
+            # sesiones de antes de la 0.15.0
+            columnas = {f["name"] for f in
+                        self._con.execute("PRAGMA table_info(repeticiones)")}
+            if "flujo_id" not in columnas:
+                self._con.execute(
+                    "ALTER TABLE repeticiones ADD COLUMN flujo_id INTEGER")
             self._con.commit()
 
     def close(self) -> None:
@@ -381,6 +387,28 @@ class Store:
                               (int(confirmado), hid))
             self._con.commit()
 
+    def set_evidencia(self, hid: int, flujos: list[int]) -> None:
+        with self._lock:
+            self._con.execute("UPDATE findings SET flow_ids=? WHERE id=?",
+                              (json.dumps(flujos), hid))
+            self._con.commit()
+
+    def get_finding(self, hid: int) -> Finding | None:
+        with self._lock:
+            f = self._con.execute("SELECT * FROM findings WHERE id=?",
+                                  (hid,)).fetchone()
+        return self._fila_a_finding(f) if f else None
+
+    @staticmethod
+    def _fila_a_finding(f) -> Finding:
+        return Finding(
+            id=f["id"], created=f["created"], kind=f["kind"], detail=f["detail"],
+            url=f["url"], flow_ids=json.loads(f["flow_ids"]),
+            wstg=json.loads(f["wstg"]), severity=f["severity"],
+            cvss_vector=f["cvss_vector"], justification=f["justification"],
+            confirmed=bool(f["confirmed"]), extra=json.loads(f["extra"]),
+        )
+
     def list_findings(self, *, kind: str = "",
                       solo_confirmados: bool = False) -> list[Finding]:
         sql = "SELECT * FROM findings WHERE 1=1"
@@ -393,16 +421,7 @@ class Store:
         sql += " ORDER BY id DESC"
         with self._lock:
             filas = self._con.execute(sql, args).fetchall()
-        return [
-            Finding(
-                id=f["id"], created=f["created"], kind=f["kind"], detail=f["detail"],
-                url=f["url"], flow_ids=json.loads(f["flow_ids"]),
-                wstg=json.loads(f["wstg"]), severity=f["severity"],
-                cvss_vector=f["cvss_vector"], justification=f["justification"],
-                confirmed=bool(f["confirmed"]), extra=json.loads(f["extra"]),
-            )
-            for f in filas
-        ]
+        return [self._fila_a_finding(f) for f in filas]
 
     def count_findings(self) -> int:
         with self._lock:
@@ -496,6 +515,18 @@ class Store:
         with self._lock:
             self._con.execute("UPDATE repeticiones SET crudo=? WHERE id=?",
                               (crudo, rid))
+            self._con.commit()
+
+    def set_respuesta_repeticion(self, rid: int, flujo_id: int) -> None:
+        with self._lock:
+            self._con.execute("UPDATE repeticiones SET flujo_id=? WHERE id=?",
+                              (flujo_id, rid))
+            self._con.commit()
+
+    def set_titulo_repeticion(self, rid: int, titulo: str) -> None:
+        with self._lock:
+            self._con.execute("UPDATE repeticiones SET titulo=? WHERE id=?",
+                              (titulo, rid))
             self._con.commit()
 
     def list_repeticiones(self) -> list[dict]:

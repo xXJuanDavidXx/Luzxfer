@@ -5,6 +5,27 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.15.0] — 2026-12-06
+
+Todo sale de usar la herramienta contra un laboratorio real.
+
+### Añadido
+- `o` muestra solo el tráfico y los candidatos del alcance. Guardar el primer
+  alcance lo activa.
+- Cada candidato enseña su URL completa y la petición donde se vio. Las del
+  barrido entran al historial, así que se pueden mandar al repeater.
+- Renombrar pestañas del repeater (`f2`) y botones para renombrar y cerrar.
+
+### Corregido
+- **La respuesta del repeater se perdía al salir**, también si salías antes
+  de que llegara.
+- Salir del repeater solo guardaba lo editado en la pestaña visible.
+- **Los candidatos crecían sin parar:** uno por ruta para la misma cookie,
+  uno por id en la ruta y uno nuevo en cada barrido booleano.
+- **El informe incluía candidatos de terceros**, como la telemetría del
+  navegador. Con alcance, ya no.
+- Al reabrir una sesión con el filtro activo, la tabla enseñaba todo.
+
 ## [0.14.0] — 2026-12-06
 
 Consolidación: ninguna clase de vulnerabilidad nueva. Lo que ya había se

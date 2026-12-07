@@ -36,6 +36,8 @@ class Hallazgo:
     confianza: str = "media"
     payload: str = ""
     oob_id: str | None = None
+    # el envio que lo delato. Si no se pone, se toma el ultimo
+    flujo: Flow | None = None
 
 
 class Abortado(Exception):
@@ -218,7 +220,7 @@ class EstrategiaPayloads:
                 motivo = self.evalua(cuerpo, r.status, cab)
             if motivo is not None:
                 return Hallazgo(motivo=motivo, confianza=self.confianza,
-                                payload=payload)
+                                payload=payload, flujo=flujo)
         return None
 
 
@@ -321,5 +323,5 @@ class EstrategiaBooleana:
                             f"(falsa {f_falsa[0]}/{f_falsa[1]}B, "
                             f"verdadera {f_verdadera[0]}/{f_verdadera[1]}B) "
                             f"y la falsa se parece a la original"),
-                    confianza="alta", payload=verdadera)
+                    confianza="alta", payload=verdadera, flujo=flujo)
         return None

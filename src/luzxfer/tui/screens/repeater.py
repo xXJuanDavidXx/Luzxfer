@@ -1,9 +1,9 @@
 """Repeater con pestañas: peticiones crudas que sobreviven a cerrar.
 
 Una peticion que has pasado veinte minutos afinando es exactamente lo
-que no se puede perder al cerrar una pantalla. Se guarda la PETICION y
-no la respuesta: lo que cuesta es lo que escribiste tu, y la respuesta
-se vuelve a pedir en un segundo.
+que no se puede perder al cerrar una pantalla. La ultima respuesta
+tampoco: volver a pedirla es volver a disparar, y con un token de un solo
+uso ya no sale lo mismo.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from ...core.tools import cuerpo as fmt
 from ...core.tools import repeater
 from ...core.tools.cuerpo import es_texto
 from ..paleta import P
+from .nota import NotaScreen
 
 MAX_SALTOS = 5
 
@@ -58,6 +59,7 @@ class RepeaterScreen(ModalScreen):
         Binding("escape", "cerrar", "cerrar"),
         Binding("ctrl+s", "enviar", "enviar", priority=True),
         Binding("ctrl+w", "cerrar_pestana", "cerrar pestaña", priority=True),
+        Binding("f2", "renombrar", "renombrar pestaña", priority=True),
         Binding("ctrl+f", "formatear", "formatear JSON", priority=True),
         Binding("ctrl+r", "alternar_saltos", "seguir redirecciones",
                 priority=True),
@@ -79,9 +81,14 @@ class RepeaterScreen(ModalScreen):
             with Horizontal(id="rep-barra"):
                 yield Button("enviar", variant="primary", id="rep-enviar")
                 yield Button("formatear JSON", id="rep-formatear")
-                yield Button("cerrar", id="rep-cerrar")
+                yield Button("renombrar", id="rep-renombrar")
+                yield Button("cerrar pestaña", id="rep-cerrar-pestana")
+                yield Button("salir", id="rep-cerrar")
 
     def on_mount(self) -> None:
+        # guardada: si sales antes de que conteste el servidor, la pantalla
+        # ya no esta montada cuando llega la respuesta
+        self._la_app = self.app
         if self.nuevo is not None:
             crudo = self.nuevo.request.raw()
             self.store.add_repeticion(
@@ -126,9 +133,19 @@ class RepeaterScreen(ModalScreen):
         pane.mount(TextArea(fila["crudo"], id=f"ed-{rid}", soft_wrap=False,
                             classes="rep-editor"))
         pane.mount(VerticalScroll(
-            Static("", id=f"out-{rid}", classes="rep-salida"),
+            Static(self._respuesta_guardada(fila), id=f"out-{rid}",
+                   classes="rep-salida"),
             id=f"scroll-{rid}", classes="rep-scroll"))
         tabs.active = f"rep-{rid}"
+
+    def _respuesta_guardada(self, fila: dict) -> Text:
+        if not fila["flujo_id"]:
+            return Text("")
+        flujo = self.store.get_flow(fila["flujo_id"])
+        if flujo is None:
+            return Text("la ultima respuesta ya no esta en el historial",
+                        style=P.tenue)
+        return self._texto_respuesta(flujo)
 
     def _pintar_titulo(self) -> None:
         n = len(self.pestanas())
@@ -144,7 +161,7 @@ class RepeaterScreen(ModalScreen):
                 # el foco se queda en el editor y no hay forma de
                 # desplazarla
                 ("   tab editor/respuesta · ctrl+s enviar · "
-                 "ctrl+f formatear JSON · ctrl+w cerrar pestaña · "
+                 "ctrl+w cerrar pestaña · f2 renombrar · ctrl+f formatear JSON · "
                  "ctrl+r redirecciones · esc cerrar", P.tenue),
             )
         )
@@ -186,6 +203,23 @@ class RepeaterScreen(ModalScreen):
             return
         self._pintar_titulo()
 
+    def action_renombrar(self) -> None:
+        rid = self._activa()
+        if rid is None:
+            return
+        actual = next(f["titulo"] for f in self.store.list_repeticiones()
+                      if f["id"] == rid)
+
+        def guardar(titulo: str | None) -> None:
+            if titulo is None or not titulo.strip():
+                return
+            self.store.set_titulo_repeticion(rid, titulo.strip())
+            self.query_one("#rep-tabs", TabbedContent).get_tab(
+                f"rep-{rid}").label = Text(titulo.strip())
+
+        self.app.push_screen(NotaScreen(actual, titulo="nombre de la pestaña",
+                                        ejemplo="login admin…"), guardar)
+
     def action_enviar(self) -> None:
         rid = self._activa()
         ed = self.editor_actual()
@@ -221,10 +255,10 @@ class RepeaterScreen(ModalScreen):
         try:
             flujo = repeater.send_raw(crudo, tls=tls, seguir=self.seguir)
         except repeater.ErrorPeticion as e:
-            self.app.call_from_thread(self._mostrar_error, rid,
-                                      f"peticion invalida\n\n{e}")
+            self._la_app.call_from_thread(self._mostrar_error, rid,
+                                          f"peticion invalida\n\n{e}")
             return
-        self.app.call_from_thread(self._mostrar, rid, flujo)
+        self._la_app.call_from_thread(self._mostrar, rid, flujo)
 
     def _mostrar_error(self, rid: int, texto: str) -> None:
         self._enviando.discard(rid)
@@ -235,26 +269,31 @@ class RepeaterScreen(ModalScreen):
             pass                        # la pestaña se cerro mientras tanto
 
     def _mostrar(self, rid: int, flujo: Flow) -> None:
+        app = self._la_app
         self._enviando.discard(rid)
-        try:
-            salida = self.query_one(f"#out-{rid}", Static)
-        except Exception:
-            return                      # la pestaña se cerro mientras tanto
-
         # el flujo del repeater entra al historial y pasa por el detector:
-        # es evidencia, igual que el trafico del proxy
-        if hasattr(self.app, "_ingresar"):
-            self.app._ingresar(flujo)
+        # es evidencia, igual que el trafico del proxy. Antes de pintar, para
+        # que salir a mitad no la pierda
+        if hasattr(app, "_ingresar"):
+            app._ingresar(flujo)
+        if flujo.id is not None:
+            self.store.set_respuesta_repeticion(rid, flujo.id)
+        texto = self._texto_respuesta(flujo)
+        # se busca en todas las pantallas: pudo cerrarse y volver a abrirse
+        # mientras el servidor contestaba
+        for pantalla in app.screen_stack:
+            for salida in pantalla.query(f"#out-{rid}").results(Static):
+                salida.update(texto)
 
-        if flujo.error:
-            salida.update(Text(f"error de red\n\n{flujo.error}", style=P.peligro))
-            return
+    def _texto_respuesta(self, flujo: Flow) -> Text:
+        if flujo.error or flujo.response is None:
+            return Text(f"error de red\n\n{flujo.error}", style=P.peligro)
 
         r = flujo.response
         color = {2: P.bien, 3: P.info, 4: P.acento, 5: P.peligro}.get(
             r.status // 100, P.texto)
         texto, nota = fmt.presentar(r.decoded_body(), r.content_type,
-                                    bonito=getattr(self.app, "cuerpo_bonito", True))
+                                    bonito=getattr(self._la_app, "cuerpo_bonito", True))
         enc = f"  ({r.encoding} sin decodificar)" if r.sin_decodificar() else ""
         partes = [
             (f"{r.status} {r.reason}", f"bold {color}"),
@@ -267,7 +306,7 @@ class RepeaterScreen(ModalScreen):
         if nota:
             partes.append((f"— {nota}\n\n", P.info))
         partes.append((texto, P.cuerpo))
-        salida.update(Text.assemble(*partes))
+        return Text.assemble(*partes)
 
     def action_formatear(self) -> None:
         ed = self.editor_actual()
@@ -283,12 +322,14 @@ class RepeaterScreen(ModalScreen):
             self.action_enviar()
         elif ev.button.id == "rep-formatear":
             self.action_formatear()
+        elif ev.button.id == "rep-renombrar":
+            self.action_renombrar()
+        elif ev.button.id == "rep-cerrar-pestana":
+            self.action_cerrar_pestana()
         elif ev.button.id == "rep-cerrar":
             self.action_cerrar()
 
     def action_cerrar(self) -> None:
-        ed = self.editor_actual()
-        rid = self._activa()
-        if ed is not None and rid is not None:
-            self.store.set_repeticion(rid, ed.text)   # no perder lo escrito
+        for ed in self.editores():      # todas, no solo la que se ve
+            self.store.set_repeticion(int(ed.id.split("-")[1]), ed.text)
         self.dismiss()

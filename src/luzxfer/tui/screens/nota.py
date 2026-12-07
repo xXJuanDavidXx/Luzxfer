@@ -20,18 +20,21 @@ class NotaScreen(ModalScreen[str | None]):
 
     BINDINGS = [Binding("escape", "cerrar", "descartar")]
 
-    def __init__(self, nota_actual: str = ""):
+    def __init__(self, nota_actual: str = "", *, titulo: str = "nota del flujo",
+                 ejemplo: str = "que viste en este flujo…"):
         super().__init__()
+        self.titulo = titulo
+        self.ejemplo = ejemplo
         self.nota_actual = nota_actual
 
     def compose(self) -> ComposeResult:
         with Vertical(id="nota-caja"):
-            yield Static(Text("nota del flujo", style=f"bold {P.acento}"),
+            yield Static(Text(self.titulo, style=f"bold {P.acento}"),
                          id="nota-titulo")
             # se precarga la nota: abrir para editar y encontrarla vacia
             # seria perder lo escrito antes
             yield Input(value=self.nota_actual,
-                        placeholder="que viste en este flujo…",
+                        placeholder=self.ejemplo,
                         id="nota-input")
             yield Static(Text("enter guardar · esc descartar", style=P.tenue),
                          id="nota-ayuda")

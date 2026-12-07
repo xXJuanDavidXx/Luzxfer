@@ -202,7 +202,7 @@ RepeaterScreen {
 }
 
 #rep-barra Button {
-    margin-right: 2;
+    margin-right: 1;
 }
 
 Button {
@@ -227,7 +227,20 @@ Button.-primary:hover {
 }
 
 /* ------------------------------------------------------------ hallazgos */
+#hall-panel {
+    width: 2fr;
+    padding: 0 1;
+    border-left: solid $lx-borde;
+    scrollbar-size: 1 1;
+}
+
+#hall-detalle {
+    height: auto;
+    color: $lx-cuerpo;
+}
+
 #hallazgos {
+    width: 3fr;
     height: 1fr;
     background: $lx-modal;
 }

@@ -113,6 +113,8 @@ class LuzxferApp(App):
                 show=False, id="sesiones"),
         Binding("i", "intruder", "intruder", show=False, id="intruder"),
         Binding("a", "alcance", "alcance", show=False, id="alcance"),
+        Binding("o", "solo_alcance", "ver solo el alcance / todo",
+                show=False, id="solo_alcance"),
         Binding("e", "mapa", "mapa del sitio", show=False, id="mapa"),
         Binding("b", "barrido", "barrido activo (DAST)",
                 show=False, id="barrido"),
@@ -230,7 +232,10 @@ class LuzxferApp(App):
                     with VerticalScroll(classes="panel mitad"):
                         yield Static("", id="ambos-resp")
             with TabPane("candidatos", id="tab-hall"):
-                yield DataTable(id="hallazgos", cursor_type="row")
+                with Horizontal(id="hall-caja"):
+                    yield DataTable(id="hallazgos", cursor_type="row")
+                    with VerticalScroll(id="hall-panel"):
+                        yield Static("", id="hall-detalle")
         yield Footer()
 
     # ------------------------------------------------------------------
@@ -248,18 +253,22 @@ class LuzxferApp(App):
         hall = self.query_one("#hallazgos", DataTable)
         self._col_ok = hall.add_column("ok", width=3)
         hall.add_column("tipo", width=10)
+        # sin ancho fijo: una URL recortada hace que avisos distintos
+        # parezcan el mismo repetido
+        hall.add_column("donde")
         hall.add_column("detalle")
-        hall.add_column("wstg", width=26)
-        hall.add_column("donde", width=28)
+        hall.add_column("wstg")
 
         self._mostrar_vacio()
+        # el alcance antes que la tabla: al reves, una sesion reabierta
+        # decia «solo alcance» en la barra y ensenaba todo
+        self.alcance, _ = alc.Alcance.desde_texto_tolerante(
+            self.store.get_meta("alcance"))
+        self.solo_alcance = self.store.get_meta("solo_alcance") == "si"
         self.refrescar_tabla()
         # la vista se lee aqui y no en __init__: ahi los widgets no existen
         self._aplicar_vista(self.store.get_meta("vista") == "juntas")
         self.cuerpo_bonito = self.store.get_meta("cuerpo", "bonito") != "crudo"
-        self.alcance, _ = alc.Alcance.desde_texto_tolerante(
-            self.store.get_meta("alcance"))
-        self.solo_alcance = self.store.get_meta("solo_alcance") == "si"
 
         for aviso in self._avisos_teclas:
             self.notify(aviso, title="atajos",
@@ -397,7 +406,8 @@ class LuzxferApp(App):
 
         hall = self.query_one("#hallazgos", DataTable)
         for h in nuevos:
-            self._agregar_hallazgo(hall, h)
+            if self._hallazgo_visible(h):
+                self._agregar_hallazgo(hall, h)
         self.actualizar_estado()
 
     def _seguir_al_final(self, tabla: DataTable) -> None:
@@ -479,13 +489,49 @@ class LuzxferApp(App):
     def _marca_ok(confirmado: bool) -> Text:
         return Text("✓" if confirmado else "", style=f"bold {P.bien}")
 
+    def _en_alcance(self, h) -> bool:
+        return (self.alcance.dentro(h.url) if "://" in h.url
+                else self.alcance.dentro_host(h.url))
+
+    def _hallazgo_visible(self, h) -> bool:
+        return not self.solo_alcance or self._en_alcance(h)
+
+    def hallazgos_del_alcance(self) -> list:
+        """Para la cobertura y el informe: con alcance puesto, solo lo suyo.
+
+        No depende del filtro de la vista. Lo que el navegador hablo con
+        otros no puede acabar en el entregable de un cliente.
+        """
+        return [h for h in self.store.list_findings()
+                if not self.alcance.configurado or self._en_alcance(h)]
+
+    def _pintar_candidato(self, hid: int) -> None:
+        """Donde, por que y con que peticion se vio el candidato."""
+        h = self.store.get_finding(hid)
+        if h is None:
+            return
+        partes = [(f"{h.detail}\n", f"bold {P.texto}"), (f"{h.url}\n", P.info)]
+        if h.extra.get("motivo"):
+            partes.append((f"{h.extra['motivo']}\n", P.acento))
+        if h.wstg:
+            partes.append((f"{', '.join(h.wstg)}\n", P.bien))
+        flujo = self.store.get_flow(h.flow_ids[0]) if h.flow_ids else None
+        if flujo is not None:
+            partes += [(f"\nflujo {flujo.id} · enter lo abre en el historial\n\n",
+                        P.tenue), (flujo.request.raw(), P.cuerpo)]
+        else:
+            partes.append(("\nla peticion ya no esta en el historial"
+                           if h.flow_ids else
+                           "\nno se guardo la peticion de este candidato", P.tenue))
+        self.query_one("#hall-detalle", Static).update(Text.assemble(*partes))
+
     def _agregar_hallazgo(self, hall: DataTable, h) -> None:
         hall.add_row(
             self._marca_ok(h.confirmed),
             Text(h.kind, style=f"bold {self.COLOR_HALLAZGO.get(h.kind, '{P.texto}')}"),
+            Text(h.url, style=P.secundario),
             Text(h.detail, style=P.texto),
             Text(", ".join(h.wstg), style=P.bien),
-            Text(h.url, style=P.secundario),
             # la clave es el id del hallazgo: sin ella no hay forma de saber
             # cual se esta confirmando
             key=str(h.id) if h.id is not None else None,
@@ -519,8 +565,10 @@ class LuzxferApp(App):
 
         hall = self.query_one("#hallazgos", DataTable)
         hall.clear()
+        self.query_one("#hall-detalle", Static).update("")
         for h in reversed(self.store.list_findings()):
-            self._agregar_hallazgo(hall, h)
+            if self._hallazgo_visible(h):
+                self._agregar_hallazgo(hall, h)
 
     def actualizar_estado(self) -> None:
         motor = "detenido"
@@ -528,9 +576,12 @@ class LuzxferApp(App):
             motor = f"{self.host_proxy}:{self.port_proxy}"
         n = self.store.count_flows()
         c = self.store.count_findings()
+        visibles = self.query_one("#hallazgos", DataTable).row_count
         piezas = [
             (f"{n} flujo{'' if n == 1 else 's'}", P.texto), ("  ·  ", P.separador),
-            (f"{c} candidato{'' if c == 1 else 's'}", P.acento), ("  ·  ", P.separador),
+            (f"{visibles} de {c} candidatos" if visibles < c else
+             f"{c} candidato{'' if c == 1 else 's'}", P.acento),
+            ("  ·  ", P.separador),
         ]
 
         # si la tabla no alcanza a mostrar todo lo que hay, decirlo. Callarlo
@@ -599,7 +650,15 @@ class LuzxferApp(App):
 
     # ------------------------------------------------------------------
     def on_data_table_row_highlighted(self, ev: DataTable.RowHighlighted) -> None:
-        if ev.data_table.id != "flujos" or ev.row_key is None:
+        if ev.row_key is None:
+            return
+        if ev.data_table.id == "hallazgos":
+            try:
+                self._pintar_candidato(int(ev.row_key.value))
+            except (TypeError, ValueError, sqlite3.Error):
+                pass                    # sin clave, o la sesion ya se cerro
+            return
+        if ev.data_table.id != "flujos":
             return
         tabla = ev.data_table
         # Con un salto encolado el cursor va por detras a proposito, y
@@ -623,6 +682,13 @@ class LuzxferApp(App):
         if flujo:
             self._flujo_actual = flujo
             self._pintar_detalle(flujo)
+
+    def on_data_table_row_selected(self, ev: DataTable.RowSelected) -> None:
+        if ev.data_table.id != "hallazgos" or ev.row_key.value is None:
+            return
+        h = self.store.get_finding(int(ev.row_key.value))
+        if h is not None and h.flow_ids:
+            self._ir_al_flujo(h.flow_ids[0])
 
     def _pintar_detalle(self, f: Flow) -> None:
         partes_req = []
@@ -860,10 +926,11 @@ class LuzxferApp(App):
     @work(thread=True, exclusive=True)
     def _correr_barrido(self, e: dast.Escaneo) -> None:
         """Fuera del hilo de la interfaz, como todo lo que toca la red."""
-        e.correr(lambda f: self.call_from_thread(self._hallazgo_dast, f))
+        e.correr(lambda h: self.call_from_thread(
+            self._hallazgo_dast, h, e.evidencias.get(id(h))))
         self.call_from_thread(self._fin_barrido, e)
 
-    def _hallazgo_dast(self, hallazgo) -> None:
+    def _hallazgo_dast(self, hallazgo, flujo: Flow | None = None) -> None:
         """Los hallazgos del DAST entran como CANDIDATOS, sin confirmar.
 
         La raya entre candidato y hallazgo la cruza una persona con v,
@@ -871,6 +938,14 @@ class LuzxferApp(App):
         hace que nadie se fie de la salida de un escaner.
         """
         if self.store.add_finding(hallazgo):
+            if flujo is not None:
+                # la prueba entra al historial para poder mandarla al
+                # repeater, pero no pasa por el detector: seria marcar como
+                # candidato lo que pusimos nosotros
+                flujo.source = "dast"
+                self.store.set_evidencia(hallazgo.id, [self.store.add_flow(flujo)])
+                if self._coincide(flujo):
+                    self._agregar_fila(self.query_one("#flujos", DataTable), flujo)
             self._agregar_hallazgo(self.query_one("#hallazgos", DataTable),
                                    hallazgo)
         self.actualizar_estado()
@@ -956,6 +1031,16 @@ class LuzxferApp(App):
         self.push_screen(AlcanceScreen(self.alcance.texto(),
                                        self.solo_alcance, sug))
 
+    def action_solo_alcance(self) -> None:
+        if not self.alcance.configurado:
+            self.notify("primero di cual es tu objetivo; al guardar con ctrl+s "
+                        "veras solo su trafico", timeout=8)
+            self.action_alcance()
+            return
+        self.poner_solo_alcance(not self.solo_alcance)
+        self.notify("viendo solo el alcance" if self.solo_alcance
+                    else "viendo todo el trafico", timeout=3)
+
     def poner_solo_alcance(self, valor: bool) -> None:
         self.solo_alcance = valor
         self.store.set_meta("solo_alcance", "si" if valor else "no")
@@ -992,7 +1077,7 @@ class LuzxferApp(App):
             hid = int(clave.value)
         except (TypeError, ValueError, AttributeError):
             return
-        actual = next((h for h in self.store.list_findings() if h.id == hid), None)
+        actual = self.store.get_finding(hid)
         if actual is None:
             return
         nuevo = not actual.confirmed
