@@ -110,10 +110,10 @@ class _Handler(BaseHTTPRequestHandler):
         # lo que se enseña es exactamente lo que va a viajar.
         metodo = self.command
         inter = self.engine.interceptor
-        if inter is not None and inter.activa:
+        if inter is not None and inter.para(url):
             mostrada = _componer(metodo, ruta, self.request_version,
                                  salida, cuerpo)
-            final = inter.detener(mostrada)
+            final = inter.detener(mostrada, url)
             if final is None:
                 # descartada: se corta la conexion sin contestar, que es
                 # lo que «descartar» significa. Inventar una respuesta
@@ -291,9 +291,11 @@ def puerto_libre(host: str, port: int) -> bool:
 def _componer(metodo: str, ruta: str, version: str,
               cabeceras: list[tuple[str, str]], cuerpo: bytes) -> str:
     """La peticion tal como va a salir, en texto editable."""
+    from ..tools.intercepta import cuerpo_visible
+
     lineas = [f"{metodo} {ruta} {version}"]
     lineas += [f"{k}: {v}" for k, v in cabeceras]
-    return "\r\n".join(lineas) + "\r\n\r\n" + cuerpo.decode("utf-8", "replace")
+    return "\r\n".join(lineas) + "\r\n\r\n" + cuerpo_visible(cabeceras, cuerpo)
 
 
 def _descomponer(texto: str, metodo: str, ruta: str,
@@ -315,6 +317,7 @@ def _descomponer(texto: str, metodo: str, ruta: str,
     en silencio, justo en la ruta que presume de «lo que escribes es lo
     que viaja».
     """
+    from ..tools.intercepta import cuerpo_editado
     from ..tools.repeater import ErrorPeticion, parse_raw
 
     try:
@@ -322,11 +325,7 @@ def _descomponer(texto: str, metodo: str, ruta: str,
     except ErrorPeticion:
         return metodo, ruta, cabeceras, cuerpo
 
-    # si el cuerpo mostrado coincide con el original pasado por la misma
-    # decodificacion con perdida, es que no se toco: salen los bytes de
-    # verdad, no su sombra en UTF-8
-    if cue == cuerpo.decode("utf-8", "replace").encode("utf-8"):
-        cue = cuerpo
+    cue = cuerpo_editado(cabeceras, cuerpo, cab, cue)
 
     cab = [(k, v) for k, v in cab if k.lower() != "content-length"]
     if cue or m in ("POST", "PUT", "PATCH"):

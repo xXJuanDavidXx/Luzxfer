@@ -438,6 +438,7 @@ async def test_el_boton_alterna_igual_que_la_tecla():
     app = app_prueba()
     # en una terminal chica el boton se oculta y queda la tecla
     async with app.run_test(size=(120, 35)) as pilot:
+        await pilot.press("t")          # en ancho se empieza en «juntas»
         await pilot.pause()
         assert "separadas" in str(app.query_one("#btn-vista", Button).label)
         app.query_one("#btn-vista", Button).press()

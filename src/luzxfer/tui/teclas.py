@@ -31,6 +31,8 @@ ACCIONES = {
     "confirmar", "vista", "cuerpo", "limpiar", "arriba", "abajo",
     "foco_filtro", "buscar", "conversor", "comparar", "exportar",
     "cursor_abajo", "cursor_arriba", "quitar_foco",
+    "buscar_panel", "ampliar", "ordenar", "mas_alto", "menos_alto",
+    "mas_ancho", "menos_ancho",
 }
 
 

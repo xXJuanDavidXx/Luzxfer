@@ -54,7 +54,7 @@ class _Captura:
         hilo aparte, que reanuda desde el bucle cuando hay decision.
         """
         i = self.interceptor
-        if i is None or not i.activa:
+        if i is None or not i.para(flow.request.pretty_url):
             return
         flow.intercept()
         threading.Thread(target=self._esperar, args=(flow,),
@@ -63,7 +63,7 @@ class _Captura:
     def _esperar(self, flow) -> None:
         crudo = _a_crudo(flow.request)
         try:
-            final = self.interceptor.detener(crudo)
+            final = self.interceptor.detener(crudo, flow.request.pretty_url)
         except Exception:
             final = crudo          # ante la duda, la peticion sale
         self.bucle.call_soon_threadsafe(self._aplicar, flow, crudo, final)
@@ -92,17 +92,21 @@ class _Captura:
 
 def _a_crudo(pet) -> str:
     """La peticion de mitmproxy en texto editable, tal como va a salir."""
+    from ..tools.intercepta import cuerpo_visible
+
+    cabeceras = list(pet.headers.items(multi=True))
     lineas = [f"{pet.method} {pet.path} {pet.http_version}"]
-    lineas += [f"{k}: {v}" for k, v in pet.headers.items(multi=True)]
-    cuerpo = (pet.raw_content or b"").decode("utf-8", "replace")
+    lineas += [f"{k}: {v}" for k, v in cabeceras]
+    cuerpo = cuerpo_visible(cabeceras, pet.raw_content or b"")
     return "\r\n".join(lineas) + "\r\n\r\n" + cuerpo
 
 
 def _editar(pet, texto: str) -> None:
     """Vuelca una peticion editada sobre la de mitmproxy.
 
-    El Content-Length no se toca a mano: mitmproxy lo recalcula al
-    asignar el contenido, y ponerlo ademas dejaria dos.
+    Se asigna `raw_content` y no `content`: este ultimo comprime segun el
+    Content-Encoding, y un cuerpo que ya venia en gzip salia dos veces
+    comprimido. A cambio hay que poner el Content-Length a mano.
 
     Un cuerpo binario no se puede enseñar como texto sin perderlo
     (`_a_crudo` lo decodifica con 'replace'). Si el analista editó solo
@@ -111,13 +115,14 @@ def _editar(pet, texto: str) -> None:
     largo en basura, igual que en el motor integrado. Aqui los bytes
     originales siguen en `pet.raw_content` hasta que se asigna el nuevo.
     """
+    from ..tools.intercepta import cuerpo_editado
     from ..tools.repeater import parse_raw
 
     metodo, ruta, _version, cabeceras, cuerpo = parse_raw(texto)
 
-    original = pet.raw_content or b""
-    if cuerpo == original.decode("utf-8", "replace").encode("utf-8"):
-        cuerpo = original
+    tenia_largo = "content-length" in pet.headers
+    cuerpo = cuerpo_editado(list(pet.headers.items(multi=True)),
+                            pet.raw_content or b"", cabeceras, cuerpo)
 
     pet.method = metodo
     pet.path = ruta
@@ -126,7 +131,9 @@ def _editar(pet, texto: str) -> None:
         if k.lower() == "content-length":
             continue
         pet.headers.add(k, v)
-    pet.content = cuerpo
+    pet.raw_content = cuerpo
+    if "transfer-encoding" not in pet.headers and (cuerpo or tenia_largo):
+        pet.headers["content-length"] = str(len(cuerpo))
 
 
 def _a_flujo(f) -> Flow:

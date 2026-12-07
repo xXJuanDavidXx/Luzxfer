@@ -5,6 +5,29 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.17.0] — 2026-12-06
+
+### Añadido
+- **Paneles a tu medida:** arrastra las líneas con el ratón, o usa `+` `-`
+  para el alto y `<` `>` para el ancho. Se recuerda en cada sesión.
+- `z` amplía el detalle, luego el historial, y vuelve.
+- `f3` busca dentro de la respuesta, también en el repeater.
+- `O` o un clic en la columna ordena el historial por código, tamaño o tiempo.
+- JSON, HTML, XML, JavaScript y CSS con color, hasta 60.000 caracteres.
+
+### Corregido
+- **La interceptación paraba el tráfico ajeno a tu alcance**, como la
+  telemetría del navegador.
+- **Un cuerpo comprimido salía como basura.** Ahora se lee y se edita en
+  claro, y se vuelve a comprimir al enviarlo. Un binario se anuncia en una
+  línea y viaja intacto si no la tocas.
+- Con el motor mitm, editar una cabecera comprimía dos veces un cuerpo gzip.
+- Los avisos de la barra dejaban el filtro en dos letras.
+
+### Cambiado
+- Petición y respuesta van juntas por defecto a partir de 100 columnas.
+- El estado ocupa la línea de arriba, en lugar del título y el reloj.
+
 ## [0.16.0] — 2026-12-06
 
 Primera pasada de interfaz, medida a 80×24, 120×35 y 180×50.

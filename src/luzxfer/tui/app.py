@@ -16,7 +16,6 @@ from textual.widgets import (
     Button,
     DataTable,
     Footer,
-    Header,
     Input,
     Static,
     TabbedContent,
@@ -30,7 +29,7 @@ from ..core.models import Flow
 from ..core.store import Store
 from ..core.tools import alcance as alc
 from ..core.tools import cuerpo, dast, detector, intercepta, sitemap
-from . import paleta, teclas
+from . import paleta, resaltado, teclas
 from .paleta import P
 from .screens.alcance import AlcanceScreen, sugerencia_desde
 from .screens.ayuda import AyudaScreen
@@ -44,6 +43,7 @@ from .screens.nota import NotaScreen
 from .screens.repeater import RepeaterScreen
 from .screens.sesiones import SesionesScreen
 from .screens.sitemap import SitemapScreen
+from .widgets import Buscador, Divisor, Panel
 
 # Cuantos flujos se pintan en la tabla al reconstruirla. No es un limite
 # del almacen: el historial completo sigue en la sesion y se puede filtrar
@@ -133,6 +133,19 @@ class LuzxferApp(App):
         Binding("t", "vista", "cambiar de vista", show=False, id="vista"),
         Binding("p", "cuerpo", "crudo / bonito", show=False, id="cuerpo"),
         Binding("c", "limpiar", "limpiar el filtro", show=False, id="limpiar"),
+        Binding("f3", "buscar_panel", "buscar en la respuesta",
+                show=False, id="buscar_panel"),
+        Binding("z", "ampliar", "ampliar detalle / historial / normal",
+                show=False, id="ampliar"),
+        Binding("plus", "reparto('alto', 5)", "detalle mas alto",
+                show=False, id="mas_alto"),
+        Binding("minus", "reparto('alto', -5)", "detalle mas bajo",
+                show=False, id="menos_alto"),
+        Binding("greater_than_sign", "reparto('ancho', 5)",
+                "panel izquierdo mas ancho", show=False, id="mas_ancho"),
+        Binding("less_than_sign", "reparto('ancho', -5)",
+                "panel izquierdo mas estrecho", show=False, id="menos_ancho"),
+        Binding("O", "ordenar", "ordenar el historial", show=False, id="ordenar"),
         Binding("g", "arriba", "al principio", show=False, id="arriba"),
         Binding("G", "abajo", "al final", show=False, id="abajo"),
         Binding("j", "cursor_abajo", "bajar", show=False, id="cursor_abajo"),
@@ -202,7 +215,18 @@ class LuzxferApp(App):
         self.solo_alcance = False
         # apagada de salida: encenderla sola seria colgarle el
         # navegador a alguien que no lo pidio
-        self.interceptor = intercepta.Interceptor(self._detenida_desde_hilo)
+        self.interceptor = intercepta.Interceptor(
+            self._detenida_desde_hilo,
+            # con alcance, lo demas pasa de largo: si no, la telemetria del
+            # navegador llena la cola y tapa la peticion que esperas
+            interesa=lambda url: (not self.alcance.configurado
+                                  or self.alcance.dentro(url)))
+        # reparto de la pantalla, en % del panel de detalle y del izquierdo
+        self._reparto = {"alto": 50, "ancho": 50, "candidatos": 60}
+        self._ampliado = ""
+        self._orden = ""
+        self._orden_datos: dict[int, tuple[int, int, int]] = {}
+        self._orden_pendiente = False
         self._escaneo: dast.Escaneo | None = None
         self._barrido_avisado = False
         # cuantos flujos perdidos se han avisado ya: el contador de la
@@ -217,33 +241,38 @@ class LuzxferApp(App):
         self.set_class(ev.size.width >= 110, "-ancha")
 
     def compose(self) -> ComposeResult:
-        yield Header(show_clock=True)
+        # el estado en su propia linea: compartiendola con el filtro lo
+        # dejaba en dos letras en cuanto habia algo que avisar
+        yield Static("", id="estado")
         with Horizontal(id="barra"):
             yield Input(placeholder="filtrar por url…  (f)", id="filtro")
             yield Button("vista: separadas", id="btn-vista")
-            yield Static("", id="estado")
         yield DataTable(id="flujos", cursor_type="row", zebra_stripes=False)
+        yield Divisor(id="div-alto")
         with TabbedContent(id="detalle"):
             with TabPane("peticion", id="tab-req"):
                 with VerticalScroll(classes="panel"):
-                    yield Static("", id="panel-req")
+                    yield Panel("", id="panel-req")
             with TabPane("respuesta", id="tab-resp"):
                 with VerticalScroll(classes="panel"):
-                    yield Static("", id="panel-resp")
+                    yield Panel("", id="panel-resp")
             # las cuatro pestanas existen siempre y el modo solo cambia
             # cuales se ven: nada se reconstruye al alternar, y candidatos
             # sigue alcanzable en los dos modos
             with TabPane("peticion + respuesta", id="tab-ambos"):
                 with Horizontal(id="ambos"):
                     with VerticalScroll(classes="panel mitad"):
-                        yield Static("", id="ambos-req")
+                        yield Panel("", id="ambos-req")
+                    yield Divisor(vertical=True, id="div-ancho")
                     with VerticalScroll(classes="panel mitad"):
-                        yield Static("", id="ambos-resp")
+                        yield Panel("", id="ambos-resp")
             with TabPane("candidatos", id="tab-hall"):
                 with Horizontal(id="hall-caja"):
                     yield DataTable(id="hallazgos", cursor_type="row")
+                    yield Divisor(vertical=True, id="div-candidatos")
                     with VerticalScroll(id="hall-panel"):
                         yield Static("", id="hall-detalle")
+        yield Buscador(self._paneles_visibles, id="buscador")
         yield Footer(show_command_palette=False)
 
     # ------------------------------------------------------------------
@@ -251,11 +280,11 @@ class LuzxferApp(App):
         tabla = self.query_one("#flujos", DataTable)
         self._col_id = tabla.add_column("#", width=6)
         tabla.add_column("met", width=7)
-        tabla.add_column("cod", width=5)
+        self._cols = {"cod": tabla.add_column("cod", width=5)}
         tabla.add_column("host", width=22)
         tabla.add_column("ruta")
-        tabla.add_column("tam", width=8)
-        tabla.add_column("ms", width=6)
+        self._cols["tam"] = tabla.add_column("tam", width=8)
+        self._cols["ms"] = tabla.add_column("ms", width=6)
         tabla.focus()
 
         hall = self.query_one("#hallazgos", DataTable)
@@ -275,7 +304,15 @@ class LuzxferApp(App):
         self.solo_alcance = self.store.get_meta("solo_alcance") == "si"
         self.refrescar_tabla()
         # la vista se lee aqui y no en __init__: ahi los widgets no existen
-        self._aplicar_vista(self.store.get_meta("vista") == "juntas")
+        # juntas si cabe; en una terminal estrecha, dos columnas de 40 se
+        # leen peor que una pestaña
+        vista = self.store.get_meta("vista") or (
+            "juntas" if self.size.width >= 100 else "separadas")
+        self._aplicar_vista(vista == "juntas")
+        for eje, defecto in list(self._reparto.items()):
+            guardado = self.store.get_meta(f"reparto_{eje}", str(defecto))
+            self._reparto[eje] = int(guardado) if guardado.isdigit() else defecto
+        self._aplicar_reparto()
         self.cuerpo_bonito = self.store.get_meta("cuerpo", "bonito") != "crudo"
 
         for aviso in self._avisos_teclas:
@@ -303,7 +340,7 @@ class LuzxferApp(App):
                 ("Para HTTPS, arranca con --motor mitm e instala el certificado "
                  "desde http://mitm.it\n? muestra todas las teclas", P.secundario))
         for wid in ("#panel-req", "#panel-resp", "#ambos-req", "#ambos-resp"):
-            self.query_one(wid, Static).update(vacio)
+            self.query_one(wid, Panel).poner(vacio)
 
     # ------------------------------------------------------------------
     def _aplicar_vista(self, combinada: bool) -> None:
@@ -420,7 +457,13 @@ class LuzxferApp(App):
         tabla = self.query_one("#flujos", DataTable)
         if self._coincide(flujo):
             self._agregar_fila(tabla, flujo)
-            if self._siguiendo:
+            if self._orden:
+                # agrupado: reordenar en cada peticion haria que el coste
+                # creciera con el historial
+                if not self._orden_pendiente:
+                    self._orden_pendiente = True
+                    self.set_timer(0.5, self._reordenar)
+            elif self._siguiendo:
                 self._seguir_al_final(tabla)
 
         hall = self.query_one("#hallazgos", DataTable)
@@ -487,8 +530,8 @@ class LuzxferApp(App):
             return self._filtro.lower() in f.request.url.lower()
         return self._filtro.lower() in f.request.url.lower()
 
-    @staticmethod
-    def _agregar_fila(tabla: DataTable, f: Flow) -> None:
+    def _agregar_fila(self, tabla: DataTable, f: Flow) -> None:
+        self._orden_datos[f.id] = (f.status or 0, f.size, f.duration_ms)
         tabla.add_row(
             Text(f"{'●' if f.marked else ''}{f.id}",
                  style=P.acento if f.marked else P.secundario),
@@ -537,7 +580,7 @@ class LuzxferApp(App):
         flujo = self.store.get_flow(h.flow_ids[0]) if h.flow_ids else None
         if flujo is not None:
             partes += [(f"\nflujo {flujo.id} · enter lo abre en el historial\n\n",
-                        P.tenue), *paleta.peticion(flujo.request.raw())]
+                        P.tenue), *self._texto_peticion(flujo.request)]
         else:
             partes.append(("\nla peticion ya no esta en el historial"
                            if h.flow_ids else
@@ -571,8 +614,11 @@ class LuzxferApp(App):
                                            limite=LIMITE_TABLA)
         if self.solo_alcance:
             flujos = [f for f in flujos if self.alcance.dentro(f.request.url)]
+        self._orden_datos.clear()
         for f in flujos:
             self._agregar_fila(tabla, f)
+        if self._orden:
+            self._reordenar()
         if tabla.row_count:
             fila = tabla.row_count - 1
             if elegido is not None:
@@ -597,6 +643,9 @@ class LuzxferApp(App):
         c = self.store.count_findings()
         visibles = self.query_one("#hallazgos", DataTable).row_count
         piezas = [
+            ("luzxfer", f"bold {P.acento}"),
+            (f" {self.sesion}" if self.sesion else "", P.secundario),
+            ("  ·  ", P.separador),
             (f"{n} flujo{'' if n == 1 else 's'}", P.texto), ("  ·  ", P.separador),
             (f"{visibles} de {c} candidatos" if visibles < c else
              f"{c} candidato{'' if c == 1 else 's'}", P.acento),
@@ -685,7 +734,8 @@ class LuzxferApp(App):
         # apagaba el seguimiento a mitad de rafaga, que es justo cuando
         # mas falta hace.
         if not self._pendiente_final:
-            self._siguiendo = tabla.cursor_row >= tabla.row_count - 1
+            self._siguiendo = (not self._orden
+                               and tabla.cursor_row >= tabla.row_count - 1)
         try:
             fid = int(ev.row_key.value)
         except (TypeError, ValueError):
@@ -713,7 +763,7 @@ class LuzxferApp(App):
         partes_req = []
         if f.note:
             partes_req.append((f"✎ {f.note}\n\n", P.acento))
-        partes_req += paleta.peticion(f.request.raw())
+        partes_req += self._texto_peticion(f.request)
         self._poner("req", Text.assemble(*partes_req))
 
         if f.error:
@@ -741,8 +791,112 @@ class LuzxferApp(App):
                 P.acento))
         if nota:
             partes.append((f"— {nota}\n\n", P.info))
-        partes.append((texto, P.cuerpo))
+        partes += resaltado.colorear(texto, r.content_type, r.decoded_body())
         self._poner("resp", Text.assemble(*partes))
+
+    @staticmethod
+    def _texto_peticion(pet) -> list[tuple[str, str]]:
+        """La peticion para leerla: comprimida se ensena en claro."""
+        cab = pet.raw().partition("\r\n\r\n")[0]
+        visto = intercepta.cuerpo_visible(pet.headers, pet.body)
+        return [*paleta.cabeza(cab), ("\n\n", P.cuerpo),
+                *resaltado.colorear(visto, pet.header("content-type") or "")]
+
+    # ------------------------------------------------- reparto y busqueda
+    def _paneles_visibles(self) -> list[Panel]:
+        activa = self.query_one("#detalle", TabbedContent).active
+        ids = {"tab-req": ["panel-req"], "tab-resp": ["panel-resp"],
+               "tab-ambos": ["ambos-resp", "ambos-req"]}.get(activa, [])
+        return [self.query_one(f"#{i}", Panel) for i in ids]
+
+    def action_buscar_panel(self) -> None:
+        if not self._paneles_visibles():
+            self.notify("abre una peticion o una respuesta para buscar en ella")
+            return
+        self.query_one("#buscador", Buscador).abrir()
+
+    def _aplicar_reparto(self) -> None:
+        r = self._reparto
+        self.query_one("#flujos").styles.height = f"{100 - r['alto']}fr"
+        self.query_one("#detalle").styles.height = f"{r['alto']}fr"
+        izq, der = self.query("#ambos > .mitad")
+        izq.styles.width, der.styles.width = f"{r['ancho']}fr", f"{100 - r['ancho']}fr"
+        self.query_one("#hallazgos").styles.width = f"{r['candidatos']}fr"
+        self.query_one("#hall-panel").styles.width = f"{100 - r['candidatos']}fr"
+        self.query_one("#flujos").display = self._ampliado != "detalle"
+        self.query_one("#detalle").display = self._ampliado != "historial"
+        self.query_one("#div-alto").display = not self._ampliado
+
+    def _fijar_reparto(self, eje: str, valor: float, *, guardar: bool = True) -> None:
+        self._reparto[eje] = round(min(85, max(15, valor)))
+        self._aplicar_reparto()
+        if guardar:
+            self.store.set_meta(f"reparto_{eje}", str(self._reparto[eje]))
+
+    def _eje_ancho(self) -> str:
+        return ("candidatos" if self.query_one("#detalle", TabbedContent).active
+                == "tab-hall" else "ancho")
+
+    def action_reparto(self, eje: str, paso: int) -> None:
+        eje = self._eje_ancho() if eje == "ancho" else eje
+        self._fijar_reparto(eje, self._reparto[eje] + paso)
+
+    def action_ampliar(self) -> None:
+        self._ampliado = {"": "detalle", "detalle": "historial"}.get(self._ampliado, "")
+        self._aplicar_reparto()
+
+    def on_divisor_arrastrado(self, ev: Divisor.Arrastrado) -> None:
+        if ev.divisor.id == "div-alto":
+            arriba = self.query_one("#flujos").region.y
+            abajo = self.query_one("#detalle").region.bottom
+            self._fijar_reparto("alto", 100 * (abajo - ev.y) / max(1, abajo - arriba),
+                                guardar=False)
+        else:
+            caja = ev.divisor.parent.region
+            self._fijar_reparto(self._eje_ancho(),
+                                100 * (ev.x - caja.x) / max(1, caja.width),
+                                guardar=False)
+
+    def on_divisor_soltado(self) -> None:
+        # al soltar y no en cada paso: arrastrar escribiria cien veces en disco
+        for eje, valor in self._reparto.items():
+            self.store.set_meta(f"reparto_{eje}", str(valor))
+
+    # --------------------------------------------------------------- orden
+    def action_ordenar(self) -> None:
+        ordenes = ("", "cod", "tam", "ms")
+        self._ordenar_por(ordenes[(ordenes.index(self._orden) + 1) % 4])
+
+    def on_data_table_header_selected(self, ev: DataTable.HeaderSelected) -> None:
+        if ev.data_table.id != "flujos":
+            return
+        col = next((n for n, k in self._cols.items() if k == ev.column_key), "")
+        self._ordenar_por("" if col == self._orden else col)
+
+    def _ordenar_por(self, col: str) -> None:
+        """De mayor a menor: lo que se busca es el 500, lo grande o lo lento."""
+        self._orden = col
+        tabla = self.query_one("#flujos", DataTable)
+        for nombre, clave in self._cols.items():
+            tabla.columns[clave].label = Text(f"{nombre}▼" if nombre == col else nombre)
+        self._reordenar()
+        self.notify({"": "en orden de llegada", "cod": "por codigo, mayor primero",
+                     "tam": "por tamaño, mayor primero",
+                     "ms": "por tiempo, mas lento primero"}[col], timeout=2)
+
+    def _reordenar(self) -> None:
+        self._orden_pendiente = False
+        tabla = self.query_one("#flujos", DataTable)
+        elegido = self._flujo_actual.id if self._flujo_actual else None
+        i = ("cod", "tam", "ms").index(self._orden) if self._orden else None
+
+        def clave(celda: Text) -> tuple:
+            fid = int(celda.plain.lstrip("●"))
+            return (0, fid) if i is None else (-self._orden_datos[fid][i], fid)
+
+        tabla.sort(self._col_id, key=clave)
+        if elegido is not None and str(elegido) in tabla.rows:
+            tabla.move_cursor(row=tabla.get_row_index(str(elegido)))
 
     def _poner(self, lado: str, texto: Text) -> None:
         """Escribe en el panel de los DOS modos a la vez.
@@ -751,8 +905,9 @@ class LuzxferApp(App):
         es instantaneo y nunca muestra lo del flujo anterior. El cuerpo ya
         viene recortado a 200.000 caracteres, asi que no es medible.
         """
-        self.query_one(f"#panel-{lado}", Static).update(texto)
-        self.query_one(f"#ambos-{lado}", Static).update(texto)
+        self.query_one(f"#panel-{lado}", Panel).poner(texto)
+        self.query_one(f"#ambos-{lado}", Panel).poner(texto)
+        self.query_one("#buscador", Buscador).olvidar()
 
     def on_input_changed(self, ev: Input.Changed) -> None:
         if ev.input.id == "filtro":
