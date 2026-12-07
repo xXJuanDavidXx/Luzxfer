@@ -436,7 +436,8 @@ async def test_los_candidatos_siguen_alcanzables_en_vista_combinada():
 async def test_el_boton_alterna_igual_que_la_tecla():
     from textual.widgets import Button
     app = app_prueba()
-    async with app.run_test() as pilot:
+    # en una terminal chica el boton se oculta y queda la tecla
+    async with app.run_test(size=(120, 35)) as pilot:
         await pilot.pause()
         assert "separadas" in str(app.query_one("#btn-vista", Button).label)
         app.query_one("#btn-vista", Button).press()

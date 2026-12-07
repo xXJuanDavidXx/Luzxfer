@@ -224,7 +224,7 @@ async def test_la_matriz_refleja_los_candidatos_que_ya_hay():
         tabla = app.screen.query_one("#cob-tabla", DataTable)
         fila = next(f for f in range(tabla.row_count)
                     if "WSTG-INPV-01" in str(tabla.get_row_at(f)[0]))
-        assert "candidato" in str(tabla.get_row_at(fila)[2])
+        assert "candidato" in str(tabla.get_row_at(fila)[1])
 
 
 async def test_espacio_recorre_los_estados_manuales(tmp_path):
@@ -272,7 +272,7 @@ async def test_no_se_puede_marcar_a_mano_lo_que_decide_la_evidencia():
         await pilot.press("space")
         await pilot.pause()
         assert "FALLA" in str(
-            app.screen.query_one("#cob-tabla", DataTable).get_row_at(fila)[2])
+            app.screen.query_one("#cob-tabla", DataTable).get_row_at(fila)[1])
         assert "evidencia" in app.screen.query_one("#cob-aviso",
                                                    Static).render().plain.lower()
 

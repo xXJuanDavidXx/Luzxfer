@@ -116,6 +116,50 @@ class _Actual:
 P = _Actual()
 
 
+def tema():
+    """La paleta como tema de Textual.
+
+    Los widgets traen colores propios para el foco, los cursores y las
+    barras, y sin esto salian en el azul de fabrica por encima del ambar.
+    """
+    from textual.theme import Theme
+    return Theme(
+        name="luzxfer", primary=P.acento, secondary=P.info, accent=P.acento,
+        warning=P.acento, error=P.peligro, success=P.bien,
+        foreground=P.texto, background=P.fondo, surface=P.modal, panel=P.panel,
+        dark=int(P.fondo[1:3], 16) < 128,
+        variables={
+            "block-cursor-background": P.superficie,
+            "block-cursor-foreground": P.texto,
+            "border": P.acento, "border-blurred": P.borde,
+            "scrollbar": P.separador, "scrollbar-hover": P.acento,
+            "scrollbar-active": P.acento, "scrollbar-background": P.panel,
+            "scrollbar-background-hover": P.panel,
+            "scrollbar-background-active": P.panel,
+            "scrollbar-corner-color": P.panel,
+        },
+    )
+
+
+def cabeza(texto: str) -> list[tuple[str, str]]:
+    """Las cabeceras HTTP en trozos (texto, estilo): nombre y valor se
+    distinguen de un vistazo, que es como se recorren al leer."""
+    partes = []
+    for i, linea in enumerate(texto.splitlines(keepends=True)):
+        nombre, dos, valor = linea.partition(":")
+        if i == 0 or not dos:
+            partes.append((linea, f"bold {P.texto}" if i == 0 else P.cuerpo))
+        else:
+            partes += [(nombre + dos, P.info), (valor, P.cuerpo)]
+    return partes
+
+
+def peticion(crudo: str) -> list[tuple[str, str]]:
+    """Una peticion cruda: cabeceras resaltadas y el cuerpo tal cual."""
+    cab, sep, cuerpo = crudo.partition("\r\n\r\n")
+    return [*cabeza(cab), (sep + cuerpo, P.cuerpo)]
+
+
 def leer(ruta: Path | None = None) -> tuple[Paleta, list[str]]:
     """La paleta configurada y los problemas encontrados.
 

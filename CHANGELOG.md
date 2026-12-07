@@ -5,6 +5,30 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.16.0] — 2026-12-06
+
+Primera pasada de interfaz, medida a 80×24, 120×35 y 180×50.
+
+### Añadido
+- En una terminal ancha, el repeater pone petición y respuesta lado a lado.
+- En una pequeña, las ventanas ocupan toda la pantalla y los botones del
+  repeater y del Intruder ceden su sitio: todos tienen tecla.
+- Sin tráfico, la pantalla principal explica cómo empezar.
+- Las cabeceras HTTP se leen con nombre y valor en distinto color.
+
+### Corregido
+- **A 80×24 el editor del alcance no se veía** y el Intruder perdía los
+  botones de lanzar y abortar.
+- **Marcar posiciones en el Intruder no funcionaba en la mayoría de
+  terminales:** `ctrl+m` es `Enter`. Ahora es `ctrl+t`, y hay un botón.
+- Las ventanas salían pegadas arriba a la izquierda.
+- La ayuda de teclas de las ventanas salía cortada.
+- El foco, los cursores y las barras usaban el azul de Textual y no tu tema.
+
+### Cambiado
+- Necesita Textual 1.0 o posterior.
+- La paleta de comandos ya no sale en el pie; `ctrl+p` la sigue abriendo.
+
 ## [0.15.0] — 2026-12-06
 
 Todo sale de usar la herramienta contra un laboratorio real.
