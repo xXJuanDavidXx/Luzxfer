@@ -146,6 +146,29 @@ class Alcance:
             return True               # solo hay exclusiones: pasa el resto
         return any(r.casa(host, puerto, ruta) for r in incluyentes)
 
+    def dentro_host(self, autoridad: str) -> bool:
+        """Lo mismo para un aviso que es del host entero y no de una URL.
+
+        Basta con que alguna ruta del host entre, y solo lo saca una
+        exclusion del host entero: excluir /x/ no excluye su cabecera Server.
+        """
+        try:
+            p = urlsplit(f"//{autoridad}")
+            host, puerto = (p.hostname or "").lower(), p.port
+        except ValueError:
+            return False
+        if not host:
+            return False
+        incluyentes = [r for r in self.reglas if r.incluir]
+        for pto in ([puerto] if puerto else [80, 443]):
+            if any(not r.incluir and not r.prefijo and r.casa(host, pto, "/")
+                   for r in self.reglas):
+                continue
+            if not incluyentes or any(r.casa(host, pto, r.prefijo or "/")
+                                      for r in incluyentes):
+                return True
+        return False
+
     # ------------------------------------------------------------------
     def texto(self) -> str:
         return "\n".join(str(r) for r in self.reglas)

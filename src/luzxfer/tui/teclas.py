@@ -26,7 +26,7 @@ from .ajustes import leer_ini
 # usuario configurando atajos que no hacen nada.
 ACCIONES = {
     "salir", "ayuda", "repeater", "repeater_enviar", "intruder",
-    "sesiones", "alcance",
+    "sesiones", "alcance", "solo_alcance",
     "mapa", "interceptar", "barrido", "cobertura", "marcar", "nota",
     "confirmar", "vista", "cuerpo", "limpiar", "arriba", "abajo",
     "foco_filtro", "buscar", "conversor", "comparar", "exportar",

@@ -40,6 +40,7 @@ class AlcanceScreen(ModalScreen):
         # analista ya escribio seria imperdonable
         self.texto_inicial = texto if texto.strip() else sugerencia
         self.solo_alcance = solo_alcance
+        self._tocado = False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="alc-caja"):
@@ -76,13 +77,19 @@ class AlcanceScreen(ModalScreen):
         guardas no deja ver lo que hace. Asi el historial cambia detras
         del modal mientras decides.
         """
+        self._tocado = True
         self.solo_alcance = not self.solo_alcance
         self.app.poner_solo_alcance(self.solo_alcance)
         self._pintar_estado()
 
     def action_guardar(self) -> None:
         texto = self.query_one("#alc-editor", TextArea).text
+        primero = not self.app.alcance.configurado
         errores = self.app.poner_alcance(texto)
+        if primero and self.app.alcance.configurado and not self._tocado:
+            # quien define un objetivo quiere ver ese objetivo, no lo que
+            # el navegador manda solo. Con `o` se vuelve a ver todo
+            self.solo_alcance = True
         self.app.poner_solo_alcance(self.solo_alcance)
         if errores:
             # no se cierra: las reglas buenas ya se aplicaron, pero hay

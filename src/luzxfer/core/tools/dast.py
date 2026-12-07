@@ -203,6 +203,9 @@ class Escaneo:
     fallidas: list[Fallida] = field(default_factory=list, init=False)
     sin_respuesta: int = field(default=0, init=False)
     ultimo_error: str = field(default="", init=False)
+    # id(Finding) -> el envio que lo delato. Aparte del Finding porque ese
+    # se guarda como json
+    evidencias: dict[int, Flow] = field(default_factory=dict, init=False)
     # a donde va a salir de verdad, que es lo que miro el alcance
     url: str = field(default="", init=False)
     _validas: list = field(default_factory=list, init=False)
@@ -357,18 +360,24 @@ class Escaneo:
             # aunque se haya abortado: lo que ya se vio, se vio
             if hallazgo is None:
                 return None
-            return Finding(
+            candidato = Finding(
                 kind="DAST",
-                detail=f"{estrategia.titulo} en '{punto.nombre}': "
-                       f"{hallazgo.motivo}",
+                # sin el motivo: trae bytes y payloads que cambian, y cada
+                # barrido volvia a crear el mismo candidato
+                detail=f"{estrategia.titulo} en '{punto.nombre}' ({punto.donde})",
                 url=base,
                 wstg=list(estrategia.wstg),
                 severity=getattr(estrategia, "severidad", ""),
                 extra={"param": punto.nombre, "donde": punto.donde,
                        "prueba": estrategia.nombre,
                        "payload": hallazgo.payload,
+                       "motivo": hallazgo.motivo,
                        "confianza": hallazgo.confianza},
             )
+            flujo = hallazgo.flujo or (ctx.flujos[-1] if ctx.flujos else None)
+            if flujo is not None:
+                self.evidencias[id(candidato)] = flujo
+            return candidato
 
         try:
             with ThreadPoolExecutor(max_workers=max(1, self.concurrencia),

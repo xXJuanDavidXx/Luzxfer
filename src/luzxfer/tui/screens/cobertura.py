@@ -66,7 +66,7 @@ class CoberturaScreen(ModalScreen):
     # ------------------------------------------------------------------
     @property
     def estados(self) -> dict[str, str]:
-        return cob.calcular(self.app.store.list_findings(),
+        return cob.calcular(self.app.hallazgos_del_alcance(),
                             self.app.store.get_cobertura())
 
     def refrescar(self) -> None:
@@ -141,7 +141,7 @@ class CoberturaScreen(ModalScreen):
             ruta = carpeta / nombre
             ruta.write_text(cob.informe(
                 sesion=self.app.sesion or "sin nombre",
-                hallazgos=self.app.store.list_findings(),
+                hallazgos=self.app.hallazgos_del_alcance(),
                 estados=self.estados,
                 alcance=self.app.alcance.texto(),
                 flujos=self.app.store.count_flows(),

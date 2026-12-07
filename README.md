@@ -131,6 +131,7 @@ responde.
 | `u` | exportar: `curl`, petición cruda, respuesta cruda |
 | `v` | confirmar el candidato seleccionado como hallazgo |
 | `a` | alcance: qué entra en el contrato |
+| `o` | ver solo el alcance, o todo el tráfico |
 | `e` | mapa del sitio |
 | `x` | interceptar: parar las peticiones antes de que salgan |
 | `b` | barrido activo sobre el flujo seleccionado |
@@ -278,7 +279,7 @@ mirar lo que ya tienes no debería ensuciarlo con la petición que estuviera
 bajo el cursor. La combinación sirve igual que seleccionar y pulsar.
 
 ```
-tab editor/respuesta · ctrl+s enviar · ctrl+f formatear JSON · ctrl+w cerrar pestaña · ctrl+r seguir redirecciones · esc cerrar
+tab editor/respuesta · ctrl+s enviar · ctrl+w cerrar pestaña · f2 renombrar · ctrl+f formatear JSON · ctrl+r seguir redirecciones · esc cerrar
 ```
 
 **Las pestañas sobreviven a cerrar la pantalla y a cerrar la herramienta.**
@@ -489,6 +490,10 @@ proxy sigue guardándolo todo; lo que el alcance decide es qué se enseña
 (`ctrl+f` dentro de la pantalla), qué analiza el detector, y contra qué
 puede disparar el barrido activo.
 
+Al guardar tu primer alcance, el historial y los candidatos pasan a mostrar
+solo ese objetivo; `o` alterna con todo el tráfico. La cobertura y el informe
+solo cuentan candidatos del alcance, si hay uno.
+
 Dos reglas, una por cada forma de equivocarse:
 
 - **Excluir siempre gana.** Dejar dentro algo ajeno es, en un contrato, un
@@ -588,6 +593,9 @@ IDs de la WSTG que le aplican.
 escapado en el contexto donde cae. Lo que es del servidor se registra una vez
 por host y no una por URL: repetir el mismo hallazgo en cada ruta es el ruido
 que hace inútil la salida de un escáner.
+
+A la derecha de la lista se ve la URL completa y la petición donde se
+detectó; `enter` la abre en el historial.
 
 Confirmas tú, con `v`. Esa es la línea entre un candidato y un hallazgo, y no
 la cruza nada que no sea una persona.
