@@ -5,6 +5,16 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.17.2] — 2026-12-06
+
+### Corregido
+- **`c` borraba todo el historial sin preguntar**, y la ayuda decía «limpiar
+  el filtro». Ahora pide confirmación, y conserva los flujos marcados, los que
+  tienen nota y la petición de cada candidato.
+- **Los candidatos parecían congelados.** Uno repetido se descartaba sin
+  rastro. Ahora cuenta las veces que se ha visto y, si su petición se borró,
+  toma la nueva.
+
 ## [0.17.1] — 2026-12-06
 
 ### Corregido

@@ -151,7 +151,7 @@ responde.
 | `b` | barrido activo sobre el flujo seleccionado |
 | `w` | matriz de cobertura WSTG e informe |
 | `s` | sesiones |
-| `c` | limpiar el historial (los candidatos se conservan) |
+| `c` | borrar el historial, con confirmación; se quedan los flujos marcados, con nota y la petición de cada candidato |
 | `g` / `G` | primer / último flujo |
 | `esc` | devolver el foco al historial |
 | `q` | salir |

@@ -31,6 +31,7 @@ from .screens.ayuda import AyudaScreen
 from .screens.cobertura import CoberturaScreen
 from .screens.codec import ConversorScreen
 from .screens.comparar import CompararScreen
+from .screens.confirmar import ConfirmarScreen
 from .screens.exportar import ExportarScreen
 from .screens.intercepta import InterceptaScreen
 from .screens.intruder import IntruderScreen
@@ -109,7 +110,7 @@ class LuzxferApp(App):
                 show=False, id="confirmar"),
         Binding("t", "vista", "cambiar de vista", show=False, id="vista"),
         Binding("p", "cuerpo", "crudo / bonito", show=False, id="cuerpo"),
-        Binding("c", "limpiar", "limpiar el filtro", show=False, id="limpiar"),
+        Binding("c", "limpiar", "borrar el historial", show=False, id="limpiar"),
         Binding("f3", "buscar_panel", "buscar en la respuesta",
                 show=False, id="buscar_panel"),
         Binding("z", "ampliar", "ampliar detalle / historial / normal",
@@ -342,12 +343,12 @@ class LuzxferApp(App):
             # vale la pena analizarlo. Los candidatos de un CDN o de
             # analitica son ruido que entierra lo que si importa, y
             # ademas no son del cliente.
-            nuevos = []
+            candidatos, nuevos = [], []
             if not self.solo_analizar_alcance or self.alcance.dentro(flujo.request.url):
                 # los plugins SUMAN a los detectores de serie, no los
                 # reemplazan: instalar uno no puede dejarte con menos
                 candidatos = detector.analizar(flujo) + self.plugins.analizar(flujo)
-                nuevos = [h for h in candidatos if self.store.add_finding(h)]
+                nuevos = self.store.add_findings(candidatos)
                 self._avisar_fallos_de_plugins()
         except sqlite3.Error as e:
             # otra instancia con la sesion tomada, disco lleno, archivo
@@ -360,9 +361,15 @@ class LuzxferApp(App):
 
         if self._coincide(flujo):
             self.mesa.historial.agregar(flujo)
-        for h in nuevos:
-            if self._hallazgo_visible(h):
-                self.mesa.candidatos.agregar(h)
+        tabla = self.mesa.candidatos
+        for h in candidatos:
+            if h not in nuevos:
+                tabla.repetido(h)
+                if h.flow_ids == [flujo.id] and h.id == tabla.elegido:
+                    # su peticion se habia borrado y esta la sustituye
+                    self._elegir_candidato(str(h.id))
+            elif self._hallazgo_visible(h):
+                tabla.agregar(h)
         self.actualizar_estado()
 
     def _avisar_fallos_de_plugins(self) -> None:
@@ -855,12 +862,23 @@ class LuzxferApp(App):
         self.mesa.historial.remarcar(f)
 
     def action_limpiar(self) -> None:
-        self.store.clear_flows()
+        n = self.store.count_flows()
+        if n:
+            self.push_screen(ConfirmarScreen(
+                f"¿Borrar el historial de esta sesion? Hay {n} flujos y no se "
+                f"pueden recuperar. Se quedan los marcados, los que tienen nota "
+                f"y la peticion de cada candidato.",
+                "borra"), self._limpiar)
+
+    def _limpiar(self, si: bool | None) -> None:
+        if not si:
+            return
+        borrados = self.store.clear_flows()
         self._flujo_actual = None
         self._mostrar_inicio()
         self.refrescar_tabla()
         self.actualizar_estado()
-        self.notify("historial limpiado · candidatos y ataques se conservan")
+        self.notify(f"{borrados} flujos borrados · los candidatos conservan su peticion")
 
     def action_cursor_abajo(self) -> None:
         self.mesa.historial.action_cursor_down()

@@ -304,6 +304,15 @@ Button.-primary:hover {
     margin-top: 1;
 }
 
+#conf-caja {
+    width: 64;
+    max-width: 94%;
+    height: auto;
+    background: $lx-modal;
+    border: round $lx-peligro;
+    padding: 1 2;
+}
+
 /* nota del flujo: caja chica, solo una linea de entrada */
 #nota-caja {
     width: 70%;
@@ -542,7 +551,8 @@ Button.-primary:hover {
     padding: 0 1 !important;
 }
 
-.-compacta ModalScreen > #nota-caja, .-compacta ModalScreen > #pay-caja {
+.-compacta ModalScreen > #conf-caja, .-compacta ModalScreen > #nota-caja,
+.-compacta ModalScreen > #pay-caja {
     height: auto !important;
     border: round $lx-acento !important;
 }

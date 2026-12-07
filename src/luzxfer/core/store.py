@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS findings (
     justification TEXT    NOT NULL DEFAULT '',
     confirmed     INTEGER NOT NULL DEFAULT 0,
     extra         TEXT    NOT NULL DEFAULT '{}',
+    veces         INTEGER NOT NULL DEFAULT 1,
     UNIQUE(kind, detail, url)
 );
 
@@ -140,13 +141,17 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._con.executescript(ESQUEMA)
-            # sesiones de antes de la 0.15.0
-            columnas = {f["name"] for f in
-                        self._con.execute("PRAGMA table_info(repeticiones)")}
-            if "flujo_id" not in columnas:
-                self._con.execute(
-                    "ALTER TABLE repeticiones ADD COLUMN flujo_id INTEGER")
+            self._migrar()
             self._con.commit()
+
+    def _migrar(self) -> None:
+        """Columnas que las sesiones guardadas con otra version no tienen."""
+        for tabla, columna, tipo in (
+                ("repeticiones", "flujo_id", "INTEGER"),
+                ("findings", "veces", "INTEGER NOT NULL DEFAULT 1")):
+            hay = {f["name"] for f in self._con.execute(f"PRAGMA table_info({tabla})")}
+            if columna not in hay:
+                self._con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
 
     def close(self) -> None:
         with self._lock:
@@ -340,10 +345,22 @@ class Store:
             self._con.execute("UPDATE flows SET note=? WHERE id=?", (nota, fid))
             self._con.commit()
 
-    def clear_flows(self) -> None:
+    def clear_flows(self) -> int:
+        """Borra el historial y devuelve cuantos flujos se fueron.
+
+        Se quedan los marcados, los que tienen nota y la peticion de cada
+        candidato: sin ella no hay forma de comprobarlo.
+        """
         with self._lock:
-            self._con.execute("DELETE FROM flows")
+            evidencia = {i for f in self._con.execute(
+                "SELECT flow_ids FROM findings")
+                for i in json.loads(f["flow_ids"])}
+            borrar = [(f["id"],) for f in self._con.execute(
+                "SELECT id FROM flows WHERE marked=0 AND note=''")
+                if f["id"] not in evidencia]
+            self._con.executemany("DELETE FROM flows WHERE id=?", borrar)
             self._con.commit()
+        return len(borrar)
 
     def hosts(self) -> list[str]:
         with self._lock:
@@ -353,28 +370,49 @@ class Store:
 
     # ------------------------------------------------------------------
     def add_finding(self, hallazgo: Finding) -> int | None:
-        """Devuelve el id, o None si ya existia (UNIQUE kind+detail+url).
+        """Devuelve el id, o None si ya existia."""
+        return hallazgo.id if self.add_findings([hallazgo]) else None
 
-        Esa restriccion es lo que evita el ruido de scanner: el mismo
-        hallazgo en la misma URL no se repite.
+    def add_findings(self, hallazgos: list[Finding]) -> list[Finding]:
+        """Guarda candidatos y devuelve los que no se habian visto.
+
+        UNIQUE kind+detail+url es lo que evita el ruido de scanner. Un
+        repetido no crea fila, pero suma una vez y, si la peticion que lo
+        probaba ya se borro, se queda con la nueva. Al volver, todos llevan
+        su id, sus veces y su evidencia.
+
+        En una sola transaccion: esto corre por cada flujo que entra.
         """
+        nuevos = []
         with self._lock:
-            cur = self._con.execute(
-                "INSERT OR IGNORE INTO findings (created, kind, detail, url, flow_ids,"
-                " wstg, severity, cvss_vector, justification, confirmed, extra)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    hallazgo.created, hallazgo.kind, hallazgo.detail, hallazgo.url,
-                    json.dumps(hallazgo.flow_ids), json.dumps(hallazgo.wstg),
-                    hallazgo.severity, hallazgo.cvss_vector, hallazgo.justification,
-                    int(hallazgo.confirmed), json.dumps(hallazgo.extra),
-                ),
-            )
-            self._con.commit()
-            if cur.rowcount == 0:
-                return None
-            hallazgo.id = int(cur.lastrowid)
-            return hallazgo.id
+            for h in hallazgos:
+                cur = self._con.execute(
+                    "INSERT OR IGNORE INTO findings (created, kind, detail, url, flow_ids,"
+                    " wstg, severity, cvss_vector, justification, confirmed, extra)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (h.created, h.kind, h.detail, h.url, json.dumps(h.flow_ids),
+                     json.dumps(h.wstg), h.severity, h.cvss_vector, h.justification,
+                     int(h.confirmed), json.dumps(h.extra)))
+                if cur.rowcount:
+                    h.id = int(cur.lastrowid)
+                    nuevos.append(h)
+                else:
+                    self._repetido(h)
+            if hallazgos:
+                self._con.commit()
+        return nuevos
+
+    def _repetido(self, h: Finding) -> None:
+        fila = self._con.execute(
+            "SELECT id, veces, flow_ids FROM findings WHERE kind=? AND detail=? AND url=?",
+            (h.kind, h.detail, h.url)).fetchone()
+        antes = json.loads(fila["flow_ids"])
+        viva = antes and self._con.execute(
+            "SELECT 1 FROM flows WHERE id=?", (antes[0],)).fetchone()
+        h.id, h.veces = fila["id"], fila["veces"] + 1
+        h.flow_ids = antes if viva or not h.flow_ids else h.flow_ids
+        self._con.execute("UPDATE findings SET veces=?, flow_ids=? WHERE id=?",
+                          (h.veces, json.dumps(h.flow_ids), h.id))
 
     def set_confirmed(self, hid: int, confirmado: bool) -> None:
         """Marca un candidato como hallazgo validado a mano, o lo desmarca.
@@ -407,6 +445,7 @@ class Store:
             wstg=json.loads(f["wstg"]), severity=f["severity"],
             cvss_vector=f["cvss_vector"], justification=f["justification"],
             confirmed=bool(f["confirmed"]), extra=json.loads(f["extra"]),
+            veces=f["veces"],
         )
 
     def list_findings(self, *, kind: str = "",
