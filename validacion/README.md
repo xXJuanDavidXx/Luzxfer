@@ -58,7 +58,7 @@ que, clase por clase.
   solo como control de falso positivo de la familia temporal, que todavia
   no existe.
 
-## Linea base (2026-11-07, `consolidacion`)
+## Linea base (2026-12-06, v0.14.0)
 
 Score **100**/100, J = 1.000. Las cinco familias con detector —`reflejo`,
 `sqli_error`, `redireccion`, `traversal`, `sqli_boolean`— dan TPR 1.000 y

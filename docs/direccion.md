@@ -392,3 +392,10 @@ Una línea por iteración: qué se hizo y por qué eso y no otra cosa.
   aplicacion esta respondiendo asi de verdad.
   De paso, el baseline pasa a compartirse entre las estrategias del mismo
   punto: varias lo piden y se estaba mandando la misma peticion repetida.
+- **2026-12-06** — Consolidacion (v0.14.0): antes de sumar familias, que las
+  cinco que hay se puedan defender. El alcance usa la misma funcion que el
+  socket, el barrido se puede parar y los adjuntos llegan intactos.
+  **Lo que no estaba en el plan y resulto lo mas caro:** un servidor caido y
+  un objetivo limpio daban la misma salida, ninguna. Un barrido tiene tres
+  resultados, no dos: encontrado, limpio y **no probado**. Lo siguiente es B2;
+  el modo sin interfaz tendra su propio spec.
