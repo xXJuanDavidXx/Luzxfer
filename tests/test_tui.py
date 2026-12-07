@@ -125,9 +125,9 @@ async def test_limpiar_borra_historial_pero_conserva_candidatos():
         antes = app.store.count_findings()
         assert antes > 0
 
-        await pilot.press("c")
+        await pilot.press("c", "enter")
         await pilot.pause()
-        assert app.store.count_flows() == 0
+        assert app.store.count_flows() == 1     # la peticion del candidato
         assert app.store.count_findings() == antes      # la evidencia no se tira
 
 
@@ -583,9 +583,9 @@ async def test_limpiar_conserva_candidatos_y_ataques(tmp_path):
         aid = app.store.add_ataque("sniper", "ej.com", "x", total=1)
         assert app.store.count_flows() == 1
 
-        await pilot.press("c")
+        await pilot.press("c", "enter")
         await pilot.pause()
-        assert app.store.count_flows() == 0
+        assert app.store.count_flows() == 1     # la peticion del candidato
         assert app.store.count_findings() > 0           # candidatos intactos
         assert [a["id"] for a in app.store.list_ataques()] == [aid]
 

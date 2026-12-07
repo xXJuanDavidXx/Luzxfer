@@ -123,7 +123,7 @@ async def test_el_candidato_ensena_la_url_entera_y_su_peticion():
         await _con(app, pilot, _flujo(LARGA + "?q=hola", cuerpo=b"hola"),
                    _flujo("http://otro.com/"))
         hall = app.query_one("#hallazgos", DataTable)
-        donde = hall.ordered_columns[2]
+        donde = hall.ordered_columns[3]
         assert donde.get_render_width(hall) >= len(LARGA)
         app.query_one("#detalle").active = "tab-hall"
         hall.focus()

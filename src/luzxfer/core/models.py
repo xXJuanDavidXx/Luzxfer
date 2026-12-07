@@ -279,3 +279,4 @@ class Finding:
     confirmed: bool = False         # validado a mano, no solo detectado
     created: float = field(default_factory=time.time)
     extra: dict[str, Any] = field(default_factory=dict)
+    veces: int = 1                  # cuantas veces se ha visto
