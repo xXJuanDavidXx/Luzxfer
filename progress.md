@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Bitácora de avance de **luzxfer 0.18.0**. Última verificación: **2026-12-06**.
+Bitácora de avance de **luzxfer 1.0.0rc1**. Última verificación: **2026-12-06**.
 
 Este archivo dice en qué punto está la herramienta de verdad: qué está hecho y
 comprobado, qué está a medias, y qué falta. No repite el README (qué es la
@@ -17,7 +17,7 @@ Todo esto se corrió en esta máquina, no es recuerdo de la última sesión:
 | --- | --- |
 | `./venv/bin/python -m pytest` | **970 pasan**, 1 saltado, ~4 min |
 | `./venv/bin/ruff check src tests validacion` | **limpio** |
-| `luzxfer --version` | `luzxfer 0.18.0` |
+| `luzxfer --version` | `luzxfer 1.0.0rc1` |
 | `./venv/bin/python -m validacion.efectividad` | 100/100, sintético y solo GET |
 
 Los 2 avisos de la suite son de `ldap3`, una dependencia de mitmproxy.
@@ -133,6 +133,11 @@ cuerpo**.
 ---
 
 ## Lo que falta
+
+**En candidata a 1.0 (desde el 2026-12-06): solo arreglos.** Sale la 1.0 si
+aguanta una o dos semanas de uso real sin perder datos ni romperse. Antes de
+publicarla conviene: instalación con `pipx`, probar en Termux, avisar en el
+Intruder de los cuerpos binarios y un README más corto con capturas.
 
 **Ahora manda la interfaz** (decisión del 2026-12-06). El DAST queda
 congelado: arreglos sí, familias nuevas no, hasta que demuestre que ahorra

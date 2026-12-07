@@ -5,6 +5,14 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [1.0.0rc1] — 2026-12-06
+
+Candidata a la 1.0. Desde aquí solo entran arreglos, hasta que aguante una o
+dos semanas de uso real sin perder datos ni romperse.
+
+### Cambiado
+- El barrido activo queda marcado como experimental.
+
 ## [0.18.0] — 2026-12-06
 
 Camino a la 1.0: estabilidad, sin funciones nuevas.
