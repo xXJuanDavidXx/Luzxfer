@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
@@ -550,8 +552,15 @@ class LuzxferApp(App):
                        ("  ·  ", P.separador)]
 
         if self._escaneo is not None and not self._escaneo.terminado:
+            fase = "abortando" if self._escaneo.abortado else "b aborta"
             piezas += [(f"barriendo {self._escaneo.enviadas}/"
-                        f"{self._escaneo.total}", P.acento),
+                        f"{self._escaneo.total} · {fase}", P.acento),
+                       ("  ·  ", P.separador)]
+        elif self._escaneo is not None and self._escaneo.incidencias:
+            # se queda hasta el siguiente barrido: el aviso emergente se va,
+            # y «sin candidatos» sin esto se lee como «limpio»
+            piezas += [(f"BARRIDO INCOMPLETO ({len(self._escaneo.incidencias)})",
+                        f"bold {P.peligro}"),
                        ("  ·  ", P.separador)]
         if self.plugins.cargados:
             n = len(self.plugins.cargados)
@@ -809,18 +818,24 @@ class LuzxferApp(App):
         asi que se pide confirmacion: no puede salir de un roce de tecla.
         """
         if self._escaneo is not None and not self._escaneo.terminado:
-            self.notify("ya hay un barrido corriendo", severity="warning")
+            # b con un barrido en marcha es «paralo», no «avisa»: lo unico que
+            # manda trafico solo no puede ser lo unico sin freno. Se reusa la
+            # tecla que lo lanza para no sumar un atajo que descubrir
+            self._escaneo.abortar()
+            self.notify("barrido abortado: no saldran mas peticiones",
+                        severity="warning")
+            self.actualizar_estado()
             return
         if self._flujo_actual is None:
             self.notify("selecciona un flujo primero", severity="warning")
             return
 
-        crudo = self._flujo_actual.request.raw()
         try:
-            e = dast.Escaneo(
-                crudo, self.alcance,
-                tls=self._flujo_actual.request.url.startswith("https://"),
-                pruebas_extra=self.plugins.pruebas)
+            # el destino, el TLS y el carril del cuerpo los decide el nucleo:
+            # son reglas del dominio, no de la interfaz. Aqui queda solo lo
+            # que si es de la interfaz, que es pedir la confirmacion
+            e = dast.preparar(self._flujo_actual, self.alcance,
+                              pruebas_extra=self.plugins.pruebas)
         except (dast.FueraDeAlcance, dast.SinPuntos) as err:
             self.notify(str(err), title="no se lanza el barrido",
                         severity="error", timeout=12)
@@ -833,7 +848,8 @@ class LuzxferApp(App):
                 # en cuanto encuentra. Decir una cifra exacta que luego no
                 # se alcanza seria un aviso que no se corresponde
                 f"barrido: hasta {e.total} peticiones contra "
-                f"{self._flujo_actual.request.host} · b otra vez para lanzarlo",
+                # el destino real, no el de la URL: un Host editado manda
+                f"{urlsplit(e.url).netloc} · b otra vez para lanzarlo",
                 style=P.peligro))
             return
 
@@ -860,8 +876,21 @@ class LuzxferApp(App):
         self.actualizar_estado()
 
     def _fin_barrido(self, e: dast.Escaneo) -> None:
-        self.notify(f"barrido terminado: {e.enviadas} peticiones",
-                    title="revisa la pestaña de candidatos", timeout=8)
+        # un barrido parado no «termino»: decirlo asi haria creer que se
+        # probo todo lo previsto
+        estado = "abortado" if e.abortado else "terminado"
+        texto = f"barrido {estado}: {e.enviadas} peticiones"
+        pendientes = e.incidencias
+        if pendientes:
+            texto += "\nNO quedo todo probado:\n" + "\n".join(
+                f"· {i}" for i in pendientes[:5])
+            if len(pendientes) > 5:
+                texto += f"\n· y {len(pendientes) - 5} mas"
+        # escapado: el motivo lo escribe un error, y un corchete dentro
+        # romperia el aviso
+        self.notify(escape(texto), title="revisa la pestaña de candidatos",
+                    severity="warning" if pendientes else "information",
+                    timeout=20 if pendientes else 8)
         self.actualizar_estado()
 
     def action_interceptar(self) -> None:
@@ -1010,6 +1039,9 @@ class LuzxferApp(App):
 
     # ------------------------------------------------------------------
     def on_unmount(self) -> None:
+        # lo primero: salir no puede dejar trafico saliendo hacia el objetivo
+        if self._escaneo is not None:
+            self._escaneo.abortar()
         # primero el interceptor: si quedara algo detenido, el hilo del
         # motor seguiria esperando una decision que ya nadie va a tomar
         self.interceptor.cerrar()

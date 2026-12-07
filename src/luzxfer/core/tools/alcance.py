@@ -75,6 +75,8 @@ class Regla:
                 puerto = int(puerto_txt)
             except ValueError as e:
                 raise ReglaInvalida(f"puerto invalido en {texto!r}") from e
+            if not 1 <= puerto <= 65535:
+                raise ReglaInvalida(f"puerto fuera de rango en {texto!r}")
         else:
             host, puerto = autoridad, None
 

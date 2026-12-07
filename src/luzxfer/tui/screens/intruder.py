@@ -109,13 +109,19 @@ class IntruderScreen(ModalScreen):
 
     def _destino(self) -> tuple[str, int] | None:
         """A donde va la peticion EDITADA, que no tiene por que ser a
-        donde fue el flujo del que salimos."""
+        donde fue el flujo del que salimos.
+
+        Sale de `resolver_destino`, la misma funcion que elige el socket: un
+        Host con puerto ilegible conserva su host, y una etiqueta que dijera
+        otro host que el del trafico seria evidencia mal atribuida.
+        """
         try:
             _, _, _, cabeceras, _ = repeater.parse_raw(
                 self.query_one("#int-editor", TextArea).text)
         except repeater.ErrorPeticion:
             return None
-        return repeater.destino_de(cabeceras)
+        host, puerto, _tls = repeater.resolver_destino(None, None, None, cabeceras)
+        return (host, puerto) if host else None
 
     def _tls(self) -> bool | None:
         """Si el ataque va por TLS. None = que lo decida el puerto.
@@ -350,8 +356,8 @@ class IntruderScreen(ModalScreen):
         # claro al 443 falla raro en vez de fallar claro
         tls = self._tls()
         if tls is None:
-            destino = repeater.destino_de(repeater.parse_raw(peticion)[3])
-            tls = bool(destino and destino[1] == 443)
+            tls = repeater.resolver_destino(
+                None, None, None, repeater.parse_raw(peticion)[3])[2]
         self.app.store.add_repeticion(repetidor.titulo_de(peticion),
                                       peticion, tls)
         self.notify("enviado al repeater; abrelo con r", timeout=5)

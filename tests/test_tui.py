@@ -609,3 +609,26 @@ async def test_si_el_almacen_falla_se_avisa_y_la_app_sigue_viva(tmp_path):
         app._ingresar(_flujo())                  # y sigue sirviendo despues
         await pilot.pause()
         assert app.store.count_flows() >= 1
+
+
+async def test_b_con_un_barrido_corriendo_lo_aborta():
+    """Lo unico que manda trafico por su cuenta tiene que poder pararse.
+    Se reusa `b` en vez de un atajo nuevo: la tecla que lo lanza es la
+    que la mano ya conoce."""
+    from luzxfer.core.tools import alcance as alc
+    from luzxfer.core.tools import dast
+
+    app = app_prueba()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        e = dast.Escaneo("GET /x?q=1 HTTP/1.1\r\nHost: objetivo.test\r\n\r\n",
+                         alc.Alcance.desde_texto("+objetivo.test"))
+        app._escaneo = e
+        app.actualizar_estado()
+        assert "b aborta" in app.query_one("#estado", Static).render().plain
+
+        await pilot.press("b")
+        await pilot.pause()
+
+        assert e._parar is True
+        assert app._escaneo is e        # no se lanzo otro encima

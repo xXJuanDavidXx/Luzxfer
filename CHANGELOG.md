@@ -5,6 +5,40 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.14.0] — 2026-12-06
+
+Consolidación: ninguna clase de vulnerabilidad nueva. Lo que ya había se
+puede defender.
+
+### Corregido
+- **El alcance miraba un destino que no era el real.** En un flujo https sin
+  puerto en el `Host`, una regla `+host:80` autorizaba un barrido que salía
+  al 443, y `+host:443` lo rechazaba. Ahora el alcance usa la misma función
+  que elige el socket, y la confirmación nombra ese destino.
+- **Lo que no se pudo probar se veía como limpio.** Un servidor caído, una
+  prueba que revienta o un payload que no se pudo colocar no dejaban rastro.
+  Ahora salen en el aviso final y como `BARRIDO INCOMPLETO` en la barra.
+- **Un timeout parecía una SQLi** de confianza alta en la prueba booleana.
+- **Los cuerpos binarios se corrompían en el barrido.** Un adjunto llega
+  intacto al probar otro punto, y probar un campo de formulario ya no altera
+  los bytes de los demás. Límites: un JSON con bytes que no son UTF-8 sigue
+  sin conservarlos, y el editor del repeater y del intruder tampoco puede.
+- La línea base manda la petición original: `{"id":5}` salía `{"id":"5"}`.
+- Un JSON que es un solo valor nunca recibía el payload.
+- El número de peticiones anunciado es un techo de verdad.
+- Un plugin de barrido incompleto tumbaba la interfaz; ahora se rechaza al
+  cargar.
+- El Intruder etiquetaba con otro host un `Host` de puerto ilegible.
+
+### Añadido
+- `b` aborta un barrido en marcha, y salir de luzxfer también.
+- El repeater y la exportación en crudo avisan de un cuerpo binario.
+- `validacion/`: mide aciertos y falsos positivos del barrido contra un
+  objetivo local de respuestas conocidas (solo GET).
+
+### Cambiado
+- **Plugins:** `ctx.crudo` llega ahora en `bytes`.
+
 ## [0.13.1] — 2026-11-02
 
 ### Corregido

@@ -318,3 +318,62 @@ def test_se_puede_sustituir_igual_si_alguien_pide_ese_punto():
     crudo = "GET /x HTTP/1.1\r\nHost: o.com\r\nCookie: PHPSESSID=abc\r\n\r\n"
     p = Punto(nombre="PHPSESSID", valor="abc", donde="cookie", indice=0)
     assert "PHPSESSID=PAYLOAD" in con_payload(crudo, p, "PAYLOAD")
+
+
+# ------------------------- un cuerpo binario sobrevive al barrido
+# Medido: fuzzeando OTRO campo de este multipart, el PNG salia mutado
+# (\x89 -> \xef\xbf\xbd) porque el carril crudo era `str` de punta a
+# punta. Lo que escribes es lo que viaja, tambien si no es texto.
+PNG = b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01gato"
+
+_CUERPO_BIN = (
+    b'--X\r\nContent-Disposition: form-data; name="nombre"\r\n\r\ngato\r\n'
+    b'--X\r\nContent-Disposition: form-data; name="foto"; '
+    b'filename="g.png"\r\nContent-Type: image/png\r\n\r\n' + PNG + b"\r\n"
+    b"--X--\r\n"
+)
+_MULTI_BIN = (
+    b"POST /subir?modo=rapido HTTP/1.1\r\nHost: o.com\r\n"
+    b"Content-Type: multipart/form-data; boundary=X\r\n"
+    b"Content-Length: " + str(len(_CUERPO_BIN)).encode() + b"\r\n\r\n"
+    + _CUERPO_BIN
+)
+
+
+def test_fuzzear_la_query_no_toca_un_adjunto_binario():
+    p = next(x for x in puntos(_MULTI_BIN) if x.donde == "query")
+    salida = con_payload(_MULTI_BIN, p, "X")
+    assert PNG in salida
+    # el punto esta fuera del cuerpo: el cuerpo sale byte a byte igual
+    assert salida.split(b"\r\n\r\n", 1)[1] == _CUERPO_BIN
+    assert b"modo=X" in salida.splitlines()[0]
+
+
+def test_fuzzear_una_parte_del_multipart_deja_intactas_las_otras():
+    p = next(x for x in puntos(_MULTI_BIN) if x.nombre == "nombre")
+    salida = con_payload(_MULTI_BIN, p, "X")
+    assert PNG in salida                    # el adjunto de la otra parte
+    assert b'name="nombre"\r\n\r\nX\r\n' in salida
+
+
+def test_con_payload_devuelve_el_tipo_que_recibio():
+    crudo_str = "GET /x?modo=rapido HTTP/1.1\r\nHost: o.com\r\n\r\n"
+    pb = next(x for x in puntos(_MULTI_BIN) if x.donde == "query")
+    ps = next(x for x in puntos(crudo_str) if x.donde == "query")
+    assert isinstance(con_payload(_MULTI_BIN, pb, "X"), bytes)
+    assert isinstance(con_payload(crudo_str, ps, "X"), str)
+
+
+def test_un_boundary_no_ascii_en_str_se_inyecta_igual():
+    # el cuerpo `str` viaja como utf-8; buscar el separador en latin-1 no
+    # lo encontraba y la peticion salia SIN el payload, que el barrido
+    # contaba como una prueba limpia: un falso negativo silencioso
+    crudo = (
+        "POST /s HTTP/1.1\r\nHost: o.com\r\n"
+        "Content-Type: multipart/form-data; boundary=fronterañ\r\n"
+        "Content-Length: 1\r\n\r\n"
+        '--fronterañ\r\nContent-Disposition: form-data; name="q"\r\n\r\nhola\r\n'
+        "--fronterañ--\r\n"
+    )
+    p = next(x for x in puntos(crudo) if x.donde == "multipart")
+    assert "\r\n\r\nPAYLOAD\r\n" in con_payload(crudo, p, "PAYLOAD")

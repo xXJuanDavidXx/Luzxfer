@@ -7,7 +7,7 @@ no se declara JSON, el editor se queda como estaba y se dice por que.
 """
 from __future__ import annotations
 
-from textual.widgets import Button, DataTable
+from textual.widgets import Button, DataTable, Static
 
 from luzxfer.core.models import Flow, Request, Response
 from luzxfer.tui.app import LuzxferApp
@@ -136,3 +136,34 @@ async def test_avisa_de_http2_al_enviar_pero_igual_envia():
         await pilot.pause()
         assert avisos and "HTTP/1.1" in avisos[0][0], "tiene que avisar"
         assert enviados, "y aun asi enviar: la ultima palabra es del analista"
+
+
+async def test_el_repeater_avisa_de_un_cuerpo_no_textual():
+    app = LuzxferApp(arrancar_motor=False)
+    async with app.run_test(size=(140, 44)) as pilot:
+        pant = await _repeater_con(pilot, app, body=b"\x89PNG\r\n\x1a\n\xff\xfe",
+                                   ctype="image/png")
+        aviso = pant.query_one("#rep-aviso", Static)
+        assert aviso.display, "tiene que verse, no un notify que se va"
+        assert "binario" in aviso.render().plain
+
+
+async def test_el_repeater_no_avisa_de_un_cuerpo_de_texto():
+    app = LuzxferApp(arrancar_motor=False)
+    async with app.run_test(size=(140, 44)) as pilot:
+        pant = await _repeater_con(pilot, app, body=b'{"a":1}',
+                                   ctype="application/json")
+        assert not pant.query_one("#rep-aviso", Static).display
+
+
+async def test_el_aviso_se_va_al_quitar_lo_que_no_es_texto():
+    app = LuzxferApp(arrancar_motor=False)
+    async with app.run_test(size=(140, 44)) as pilot:
+        pant = await _repeater_con(pilot, app, body=b"\xff\xfe",
+                                   ctype="application/octet-stream")
+        ed = pant.editor_actual()
+        antes = ed.text
+        assert pant.query_one("#rep-aviso", Static).display
+        ed.text = antes.split("\r\n\r\n", 1)[0] + "\r\n\r\nhola"
+        await pilot.pause()
+        assert not pant.query_one("#rep-aviso", Static).display

@@ -487,7 +487,7 @@ captura.** Descartar tráfico al capturarlo lo pierde para siempre, y en un
 pentest el tráfico que tiraste es justo el que no puedes recuperar. El
 proxy sigue guardándolo todo; lo que el alcance decide es qué se enseña
 (`ctrl+f` dentro de la pantalla), qué analiza el detector, y contra qué
-podrá disparar el DAST cuando exista.
+puede disparar el barrido activo.
 
 Dos reglas, una por cada forma de equivocarse:
 
@@ -547,23 +547,35 @@ de luzxfer que manda peticiones por su cuenta**, así que lleva correa:
    puede ser el contrato.
 2. **Se dispara a mano**, sobre una petición que elegiste. No rastrea, no
    descubre, no se lanza solo. La primera `b` dice cuántas peticiones
-   saldrían; la segunda las manda.
+   saldrían como mucho y a qué destino; la segunda las manda. Con un
+   barrido en marcha, `b` lo aborta, y salir de luzxfer también.
 3. **Ritmo prudente:** 2 concurrentes y tope de 5 por segundo, del barrido
    entero y no por hilo.
 4. **No confirma nada.** Lo que encuentra entra como candidato, con sus IDs
    WSTG. La raya la cruzas tú con `v`.
 
-Prueba reflejo sin escapar, error de SQL, redirección abierta y traversal
-de ruta, sobre los parámetros de la query y de un cuerpo de formulario.
+Prueba reflejo sin escapar, error de SQL, SQLi ciega por diferencia
+booleana, redirección abierta y traversal de ruta. Inyecta en la query, los
+segmentos de la ruta, el cuerpo de formulario, JSON y multipart, las cookies
+y cuatro cabeceras (`User-Agent`, `Referer`, `X-Forwarded-For` y
+`X-Forwarded-Host`). Las cookies de sesión y anti-CSRF conocidas no se
+tocan: mutarlas rompe la sesión sin probar nada.
+
+**«Sin candidatos» solo significa algo si se probó todo.** Si el servidor no
+responde, una prueba falla o se omite, el aviso final lo enumera y la barra
+muestra `BARRIDO INCOMPLETO` hasta el siguiente barrido.
+
+Todavía no hay pruebas por tiempo, inyección de comandos, SSTI, XSS por
+contexto ni canal fuera de banda (OOB).
 
 **Lo que aporta frente al detector pasivo** es la diferencia entre ver que
 un valor vuelve y saber si vuelve *entero*. El activo manda un marcador
 propio: si vuelve escapado, no hay nada que explotar ahí, y decir que sí
 lo hay es el falso positivo que hace inservible la salida de un escáner.
 
-JSON todavía no se inyecta. Fingir que sí, troceándolo como si fuera un
-formulario, mandaría basura al servidor y daría resultados que no
-significan nada.
+Un cuerpo de un tipo que no se entiende no se trocea: mandaría basura al
+servidor y daría resultados que no significan nada. Un archivo adjunto
+llega intacto al probar cualquier otro punto de la petición.
 
 ## Candidatos, no hallazgos
 
@@ -729,6 +741,12 @@ demás, un detector que revienta no te deja sin los otros detectores, y lo
 que un plugin devuelve se valida. **Un ID de la WSTG que no existe se
 descarta**: la matriz alimenta un informe que va a un cliente, y el
 cliente va a buscar ese ID.
+
+Una estrategia propia necesita `nombre`, `titulo`, `wstg`, `peticiones`
+(entero, el máximo por punto) y `probar(ctx)`. Si falta `peticiones` o
+`probar`, se rechaza al cargar y se dice por qué. **Desde la 0.14.0
+`ctx.crudo` llega en `bytes`**, no en `str`: un plugin que lo trate como
+texto tiene que decodificarlo.
 
 Los plugins **suman** a las comprobaciones de serie, nunca las
 reemplazan: instalar uno no puede dejarte con menos de lo que tenías.

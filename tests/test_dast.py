@@ -89,12 +89,15 @@ def test_el_reflejo_sin_escapar_se_distingue_del_escapado():
     """El detector pasivo ya ve reflejos. Lo que aporta el activo es
     saber si el marcador vuelve ENTERO: si vuelve escapado, no hay nada
     que explotar ahi y decirlo seria un falso positivo."""
+    # `reflejo` usa `evalua_con_payload`, no `evalua`: necesita saber CUAL
+    # payload mando para no nombrar uno distinto del que vio (ver el test
+    # de dast_estrategias sobre ese bug)
     p = dast.PRUEBAS["reflejo"]
     marca = p.payloads[0]
-    assert p.evalua(f"<div>{marca}</div>", 200, {}) is not None
+    assert p.evalua_con_payload(f"<div>{marca}</div>", 200, {}, marca) is not None
     escapado = marca.replace("<", "&lt;").replace(">", "&gt;")
-    assert p.evalua(f"<div>{escapado}</div>", 200, {}) is None
-    assert p.evalua("<div>nada</div>", 200, {}) is None
+    assert p.evalua_con_payload(f"<div>{escapado}</div>", 200, {}, marca) is None
+    assert p.evalua_con_payload("<div>nada</div>", 200, {}, marca) is None
 
 
 def test_el_error_de_sql_reconoce_motores_distintos():
@@ -158,6 +161,52 @@ def test_el_total_se_sabe_antes_de_mandar_nada():
     # lista de payloads (la booleana manda pares y mide la diferencia)
     cota = sum(x.peticiones for x in dast.ESTRATEGIAS.values())
     assert e.total == puntos * cota
+
+
+def test_la_cota_nunca_se_queda_corta_sin_la_booleana(monkeypatch):
+    """Mide el defecto de verdad: `EstrategiaPayloads.peticiones` no
+    contaba el baseline que `ignorar_error_nuevo` puede pedir. Con solo
+    `reflejo` -recortando `ESTRATEGIAS` para que `sqli_boolean` no pueda
+    tapar el hueco con su propio sobrante- y un servidor que responde 404
+    a TODO, cada payload dispara el baseline y la cota anunciada tiene
+    que seguir siendo un techo de verdad."""
+    import http.server
+    import threading
+
+    # sin esta bandera no se pide baseline y el test pasaria en vacio
+    assert dast.ESTRATEGIAS["reflejo"].ignorar_error_nuevo, \
+        "este test mide el baseline que pide esa bandera"
+    recibidas: list[str] = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            recibidas.append(self.path)
+            cuerpo = b"<html>no encontrado</html>"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        h, p = srv.server_address
+        monkeypatch.setattr(dast, "ESTRATEGIAS",
+                            {"reflejo": dast.ESTRATEGIAS["reflejo"]})
+        crudo = f"GET /x?q=hola HTTP/1.1\r\nHost: {h}:{p}\r\n\r\n"
+        e = dast.Escaneo(crudo, alc.Alcance.desde_texto(f"+{h}"),
+                         por_segundo=1000, concurrencia=1)
+        e.correr(lambda f: None)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert len(recibidas) <= e.total, (
+        f"{len(recibidas)} peticiones de verdad contra {e.total} "
+        f"anunciadas: la cota se quedo corta")
 
 
 def test_sin_puntos_de_inyeccion_no_hay_escaneo():
@@ -351,3 +400,162 @@ async def test_los_hallazgos_del_dast_no_se_confirman_solos(eco):
         await pilot.pause(0.2)
         dast_f = [f for f in app.store.list_findings() if f.kind == "DAST"]
         assert dast_f and not any(f.confirmed for f in dast_f)
+
+
+# ------------------------------------- el alcance mira el destino real
+def test_el_alcance_mira_el_esquema_del_destino_real():
+    crudo = "GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.test\r\n\r\n"
+    assert dast._url_de(crudo, tls=True) == "https://objetivo.test/buscar?q=1"
+    assert dast._url_de(crudo, tls=False) == "http://objetivo.test/buscar?q=1"
+
+
+def test_un_barrido_tls_no_lo_autoriza_una_regla_del_puerto_80():
+    crudo = "GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.test\r\n\r\n"
+    with pytest.raises(dast.FueraDeAlcance):
+        dast.Escaneo(crudo, alc.Alcance.desde_texto("+objetivo.test:80"), tls=True)
+    dast.Escaneo(crudo, alc.Alcance.desde_texto("+objetivo.test:443"), tls=True)
+
+
+def test_un_lab_https_en_puerto_no_estandar_entra_por_su_puerto():
+    crudo = "GET /x?q=1 HTTP/1.1\r\nHost: objetivo.test:8443\r\n\r\n"
+    assert dast._url_de(crudo, tls=True) == "https://objetivo.test:8443/x?q=1"
+
+
+def test_un_escaneo_se_prepara_igual_con_la_peticion_en_bytes():
+    """El carril de la maquina es `bytes` para que un cuerpo que no es texto
+    llegue entero: el alcance y los puntos salen igual por los dos."""
+    crudo = b"GET /buscar?q=1 HTTP/1.1\r\nHost: objetivo.com\r\n\r\n"
+    assert dast._url_de(crudo) == "http://objetivo.com/buscar?q=1"
+    e = dast.Escaneo(crudo, _dentro())
+    assert [(p.nombre, p.valor) for p in e.puntos if p.donde == "query"] == [
+        ("q", "1")]
+
+
+# ------------------- preparar: la decision del barrido sale de la interfaz
+# Estos tres tests son el punto de la funcion: deciden el destino, el TLS y
+# el carril del cuerpo sin levantar una app de Textual. Antes esa decision
+# vivia en `action_barrido` y solo se podia probar con la interfaz montada.
+_PNG = b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01gato"
+
+
+def _flujo_con_png(url):
+    from luzxfer.core.models import Flow, Request
+    cuerpo = (b'--X\r\nContent-Disposition: form-data; name="foto"; '
+              b'filename="g.png"\r\nContent-Type: image/png\r\n\r\n'
+              + _PNG + b"\r\n--X--\r\n")
+    return Flow(request=Request(
+        method="POST", url=url,
+        headers=[("Host", "objetivo.test"),
+                 ("Content-Type", "multipart/form-data; boundary=X")],
+        body=cuerpo))
+
+
+def test_preparar_saca_el_tls_del_esquema_del_flujo():
+    """El esquema del flujo decide el socket y lo que mira el alcance a la
+    vez. Si cada uno lo sacara de su sitio, una regla del puerto 80 podria
+    autorizar un barrido que sale por TLS al 443."""
+    e = dast.preparar(_flujo("https://objetivo.test/buscar?q=1"),
+                      alc.Alcance.desde_texto("+objetivo.test:443"))
+    assert e.tls is True and e.puntos
+
+
+def test_preparar_pasa_el_cuerpo_en_bytes():
+    """El carril de la maquina es `bytes`: un adjunto que no es texto no
+    sobrevive al viaje por `str`, y fuzzear otro campo lo dejaba mutado."""
+    e = dast.preparar(_flujo_con_png("http://objetivo.test/subir?modo=rapido"),
+                      alc.Alcance.desde_texto("+objetivo.test"))
+    assert isinstance(e.crudo, bytes)
+    assert _PNG in e.crudo
+
+
+def test_preparar_fuera_de_alcance_lanza_antes_de_mandar_nada():
+    """Nada activo sin alcance, y se sabe antes de la primera peticion."""
+    with pytest.raises(dast.FueraDeAlcance):
+        dast.preparar(_flujo("https://objetivo.test/buscar?q=1"),
+                      alc.Alcance.desde_texto("+otro.test"))
+
+
+# ------------------------------------------------- el barrido se aborta
+def _servidor_contador(al_recibir=None):
+    """Un servidor que cuenta peticiones y, si se le pide, avisa en cada una.
+
+    Cuenta en el servidor y no en el cliente a proposito: lo que importa es
+    cuanto trafico llego de verdad al sistema ajeno.
+    """
+    import http.server
+    import threading
+
+    recibidas: list[str] = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            recibidas.append(self.path)
+            if al_recibir is not None:
+                al_recibir(len(recibidas))
+            cuerpo = b"<html>ok</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, recibidas
+
+
+def test_abortar_para_dentro_del_bucle_de_payloads():
+    # el servidor aborta en la 4a peticion, no el test desde fuera: asi el
+    # corte no depende de que la maquina sea rapida o lenta. La 4a es la
+    # PRIMERA de sqli_error (reflejo gasta 3), o sea en mitad de un bucle:
+    # sin cortar en `enviar` seguiria hasta la 6a. Con un solo hilo no hay
+    # peticiones en vuelo paralelas; el margen de 1 cubre la ya salida.
+    #
+    # El "3" no se clava a mano: se calcula de `payloads`, no de
+    # `peticiones` (que desde este cambio incluye el baseline que
+    # `reflejo` puede pedir y ya no es «cuantos payloads manda»). El
+    # servidor de este test responde siempre 200, asi que ese baseline
+    # nunca se pide y la cuenta de abajo sigue siendo la real.
+    n_abortar = len(dast.ESTRATEGIAS["reflejo"].payloads) + 1
+    holder: dict = {}
+    srv, recibidas = _servidor_contador(
+        lambda n: holder["e"].abortar() if n == n_abortar else None)
+    try:
+        h, p = srv.server_address
+        e = dast.Escaneo(_crudo_eco(h, p), _alc_eco(h),
+                         por_segundo=1000, concurrencia=1)
+        holder["e"] = e
+        e.correr(lambda f: None)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert e.terminado
+    assert len(recibidas) <= n_abortar + 1
+    assert len(recibidas) < e.total
+
+
+def test_abortar_antes_de_correr_no_manda_nada():
+    srv, recibidas = _servidor_contador()
+    try:
+        h, p = srv.server_address
+        e = dast.Escaneo(_crudo_eco(h, p), _alc_eco(h), por_segundo=1000)
+        e.abortar()
+        assert e.correr(lambda f: None) == []
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert recibidas == []
+
+
+def test_abortado_no_se_confunde_con_una_estrategia_rota():
+    """Una estrategia que traga `Exception` no puede esconder el aborto:
+    `Abortado` tiene que llegar a `correr`, que lo trata aparte."""
+    from luzxfer.core.tools.dast_estrategias import Abortado, Contexto
+
+    ctx = Contexto("", None, lambda p: pytest.fail("no debia mandar"),
+                   parado=lambda: True)
+    with pytest.raises(Abortado):
+        ctx.enviar("x")

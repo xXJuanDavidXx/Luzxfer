@@ -137,6 +137,20 @@ class Request:
             texto += self.body.decode("utf-8", "replace")
         return texto
 
+    def raw_bytes(self) -> bytes:
+        """La peticion exacta, sin decodificar el cuerpo.
+
+        `raw()` decodifica para poder pintar el cuerpo en el editor, y eso
+        destruye lo que no es texto: un PNG reenviado volvia con cada byte
+        invalido cambiado por el caracter de reemplazo. Quien vaya a mandar
+        la peticion, y no a editarla, usa esto. La cabeza se codifica en
+        latin-1 igual que en `build_raw`, que es por donde sale de verdad.
+        """
+        lineas = [f"{self.method} {self.path} {self.http_version}"]
+        lineas += [f"{k}: {v}" for k, v in self.headers]
+        cabeza = "\r\n".join(lineas) + "\r\n\r\n"
+        return cabeza.encode("latin-1", "replace") + self.body
+
 
 @dataclass(slots=True)
 class Response:

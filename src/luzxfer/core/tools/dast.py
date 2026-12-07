@@ -22,21 +22,25 @@ positivo que hace inútil la salida de un escáner.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
-from ..models import Finding
+from ..models import Finding, Flow
 from . import repeater
 from .alcance import Alcance
 from .dast_estrategias import (
+    Abortado,
     Contexto,
     EstrategiaBooleana,
     EstrategiaPayloads,
     Hallazgo,
     Prueba,
+    validar,
 )
-from .dast_puntos import Punto, _partes, con_payload, puntos
+from .dast_puntos import Punto, con_payload, puntos
 from .ritmo import Acelerador
 
 # Un marcador que no sale por casualidad en una respuesta y que no lleva
@@ -48,10 +52,10 @@ MARCA = "lzx9q7z"
 # `Punto` desde aqui desde la primera version, y mudarlos de archivo no
 # puede romper los plugins que ya existen.
 __all__ = [
-    "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
-    "EstrategiaBooleana", "FueraDeAlcance", "Hallazgo",
+    "Abortado", "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
+    "EstrategiaBooleana", "Fallida", "FueraDeAlcance", "Hallazgo",
     "PRUEBAS", "Prueba", "Punto",
-    "SinPuntos", "con_payload", "puntos",
+    "SinPuntos", "con_payload", "preparar", "puntos",
 ]
 
 
@@ -76,10 +80,13 @@ _ERRORES_SQL = (
 _HOST_SONDA = "luzxfer-prueba.invalid"
 
 
-def _eval_reflejo(cuerpo: str, estado: int, cab: dict) -> str | None:
-    for p in _PAYLOADS_REFLEJO:
-        if p in cuerpo:
-            return f"el marcador vuelve sin escapar: {p}"
+def _eval_reflejo(cuerpo: str, estado: int, cab: dict, payload: str) -> str | None:
+    # Solo el payload que se mando en ESTA vuelta, nunca los tres a la vez:
+    # mirar la lista entera dejaba que una pagina con el texto de OTRO
+    # marcador -una sobra de cache, un log- picara con un motivo que no
+    # hablaba del payload que de verdad se mando.
+    if payload in cuerpo:
+        return f"el marcador vuelve sin escapar: {payload}"
     return None
 
 
@@ -112,7 +119,7 @@ ESTRATEGIAS: dict[str, EstrategiaPayloads] = {
         titulo="entrada reflejada sin escapar",
         payloads=list(_PAYLOADS_REFLEJO),
         wstg=["WSTG-INPV-01", "WSTG-INPV-02"],
-        evalua=_eval_reflejo,
+        evalua_con_payload=_eval_reflejo,
         severidad="high", confianza="media",
         ignorar_error_nuevo=True,
     ),
@@ -149,6 +156,18 @@ PRUEBAS = ESTRATEGIAS
 
 
 # --------------------------------------------------------------- escaneo
+@dataclass(slots=True, frozen=True)
+class Fallida:
+    """Una prueba que revento en un punto: ese punto NO quedo probado."""
+    prueba: str
+    punto: str
+    donde: str
+    motivo: str
+
+    def __str__(self) -> str:
+        return f"{self.prueba} en '{self.punto}' ({self.donde}): {self.motivo}"
+
+
 @dataclass(slots=True)
 class Escaneo:
     """Un escaneo preparado. No manda nada hasta que se llama a correr().
@@ -157,7 +176,7 @@ class Escaneo:
     alcance y que haya donde inyectar. Descubrir que el objetivo estaba
     fuera del contrato en la petición número cien es tarde.
     """
-    crudo: str
+    crudo: str | bytes
     alcance: Alcance
     concurrencia: int = 2
     por_segundo: float = 5.0
@@ -175,7 +194,24 @@ class Escaneo:
     enviadas: int = field(default=0, init=False)
     terminado: bool = field(default=False, init=False)
     omitidas: list = field(default_factory=list, init=False)
+    # una por estrategia que no cumple el contrato. Aparte de `omitidas` a
+    # proposito: aquella es «no probada por falta de un canal» y esta es
+    # «rota»; juntas, un falso negativo se veria como una omision normal
+    rechazadas: list[str] = field(default_factory=list, init=False)
+    # lo que se intento y no salio. Sin esto, un punto que revento y un
+    # objetivo caido se veian igual que un objetivo limpio
+    fallidas: list[Fallida] = field(default_factory=list, init=False)
+    sin_respuesta: int = field(default=0, init=False)
+    ultimo_error: str = field(default="", init=False)
+    # a donde va a salir de verdad, que es lo que miro el alcance
+    url: str = field(default="", init=False)
+    _validas: list = field(default_factory=list, init=False)
     _parar: bool = field(default=False, init=False)
+    # `enviadas` lo tocan los hilos trabajadores: sin candado, dos hilos
+    # pueden leer el mismo valor viejo y pisarse el incremento, igual que
+    # `ritmo.Acelerador` ya protege su propio turno
+    _cuenta_lock: threading.Lock = field(default_factory=threading.Lock,
+                                         init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.alcance.configurado:
@@ -184,10 +220,10 @@ class Escaneo:
                 "cuenta y no sale sin un alcance que lo autorice: pon uno "
                 "con la tecla a."
             )
-        url = _url_de(self.crudo)
-        if not self.alcance.dentro(url):
+        self.url = _url_de(self.crudo, tls=self.tls)
+        if not self.alcance.dentro(self.url):
             raise FueraDeAlcance(
-                f"{url} esta fuera del alcance. Si de verdad entra en el "
+                f"{self.url} esta fuera del alcance. Si de verdad entra en el "
                 f"contrato, anadelo con la tecla a."
             )
         self.puntos = puntos(self.crudo)
@@ -196,8 +232,19 @@ class Escaneo:
                 "esta peticion no tiene parametros donde inyectar: ni query "
                 "ni cuerpo de formulario."
             )
-        self.omitidas = [e for e in self.todas_las_pruebas
-                         if not self._aplicable(e)]
+        # se parte ANTES de sumar `peticiones`: una estrategia de un
+        # plugin sin ese campo no puede tumbar el constructor, y el barrido
+        # arranca con las que si cumplen
+        validas = []
+        for e in self.todas_las_pruebas:
+            motivos = validar(e)
+            if motivos:
+                nombre = getattr(e, "nombre", type(e).__name__)
+                self.rechazadas.append(f"{nombre}: {'; '.join(motivos)}")
+            else:
+                validas.append(e)
+        self._validas = validas
+        self.omitidas = [e for e in validas if not self._aplicable(e)]
         # COTA de peticiones, no cuenta exacta: una estrategia para en
         # cuanto encuentra. Es el numero que se le ensena al analista
         # antes de disparar contra un sistema ajeno, asi que tiene que ser
@@ -220,10 +267,31 @@ class Escaneo:
 
     @property
     def aplicables(self) -> list:
-        return [e for e in self.todas_las_pruebas if self._aplicable(e)]
+        return [e for e in self._validas if self._aplicable(e)]
 
     def abortar(self) -> None:
         self._parar = True
+
+    @property
+    def abortado(self) -> bool:
+        return self._parar
+
+    @property
+    def incidencias(self) -> list[str]:
+        """Lo que este barrido NO probo, en frases para el analista.
+
+        Vacia quiere decir que «sin candidatos» significa algo.
+        """
+        salida = []
+        if self.sin_respuesta:
+            salida.append(f"{self.sin_respuesta} de {self.enviadas} peticiones "
+                          f"sin respuesta ({self.ultimo_error})")
+        salida += [f"fallo {f}" for f in self.fallidas]
+        salida += [f"rechazada {r}" for r in self.rechazadas]
+        salida += [f"omitida {getattr(e, 'nombre', type(e).__name__)}: necesita "
+                   f"{', '.join(sorted(e.requiere - self.capacidades))}"
+                   for e in self.omitidas]
+        return salida
 
     def correr(self, on_resultado: Callable[[Finding], None]) -> list[Finding]:
         """Lanza el escaneo. Bloquea: llamalo desde un hilo.
@@ -233,7 +301,7 @@ class Escaneo:
         """
         acelerador = Acelerador(self.por_segundo)
         hallazgos: list[Finding] = []
-        base = _url_de(self.crudo).split("?")[0]
+        base = self.url.split("?")[0]
 
         # la unidad de trabajo es (punto, estrategia): cuantas peticiones
         # manda cada estrategia lo decide ella, que es justo lo que el
@@ -246,27 +314,48 @@ class Escaneo:
                 flujo = repeater.send_raw(
                     con_payload(self.crudo, punto, payload),
                     tls=self.tls, timeout=self.timeout)
-                self.enviadas += 1
+                with self._cuenta_lock:
+                    self.enviadas += 1
+                    if flujo.response is None:
+                        self.sin_respuesta += 1
+                        self.ultimo_error = flujo.error or "sin detalle"
                 return flujo
             return enviar
 
-        # un baseline por PUNTO, compartido por todas sus estrategias
+        # un baseline por PUNTO, compartido por todas sus estrategias, y
+        # un candado por punto para que pedirlo sea de verdad una sola vez
+        # aunque dos estrategias del mismo punto corran a la vez
         bases: dict[int, dict] = {}
+        candados: dict[int, threading.Lock] = {}
 
         def trabajo(tarea):
             punto, estrategia = tarea
             if self._parar:
                 return None
             cache = bases.setdefault(id(punto), {})
+            candado = candados.setdefault(id(punto), threading.Lock())
             ctx = Contexto(self.crudo, punto, enviar_para(punto),
-                           oob=self.oob, cache_baseline=cache)
+                           oob=self.oob, cache_baseline=cache,
+                           cache_lock=candado, parado=lambda: self._parar)
             try:
                 hallazgo = estrategia.probar(ctx)
-            except Exception:
-                # una estrategia rota —sobre todo de un plugin— no puede
-                # llevarse por delante el resto del barrido
+            except Abortado:
+                # aparte del generico: «lo paro el analista» y «esta
+                # estrategia esta rota» no son lo mismo y no deben
+                # poder confundirse
                 return None
-            if hallazgo is None or self._parar:
+            except Exception as err:
+                # una estrategia rota —sobre todo de un plugin— no puede
+                # llevarse por delante el resto del barrido, y tampoco puede
+                # pasar por «probado y limpio»
+                with self._cuenta_lock:
+                    self.fallidas.append(Fallida(
+                        getattr(estrategia, "nombre", type(estrategia).__name__),
+                        punto.nombre, punto.donde,
+                        f"{type(err).__name__}: {err}"))
+                return None
+            # aunque se haya abortado: lo que ya se vio, se vio
+            if hallazgo is None:
                 return None
             return Finding(
                 kind="DAST",
@@ -284,26 +373,65 @@ class Escaneo:
         try:
             with ThreadPoolExecutor(max_workers=max(1, self.concurrencia),
                                     thread_name_prefix="luzxfer-dast") as ex:
-                for h in ex.map(trabajo, tareas):
-                    if h is not None:
-                        hallazgos.append(h)
-                        on_resultado(h)
+                try:
+                    for h in ex.map(trabajo, tareas):
+                        if h is not None:
+                            hallazgos.append(h)
+                            on_resultado(h)
+                except BaseException:
+                    # si quien escucha revienta, salir del `with` espera a
+                    # los hilos: sin esto seguirian disparando sin nadie
+                    # mirando
+                    self._parar = True
+                    raise
         finally:
             self.terminado = True
         return hallazgos
 
 
-def _url_de(crudo: str) -> str:
-    """La URL a la que iria esa peticion cruda."""
+def preparar(flujo: Flow, alcance: Alcance, *,
+             pruebas_extra: list = ()) -> Escaneo:
+    """El escaneo que le toca a ese flujo. Nada se manda todavia.
+
+    Esto decidia la interfaz, y son dos reglas del dominio: de donde sale
+    el TLS y por que carril va el cuerpo. Decididas en `app.py` no se
+    podian probar sin levantar la aplicacion entera, que es justo lo que
+    hace que nadie las pruebe.
+
+    El TLS sale del esquema del flujo, y el constructor se lo pasa a
+    `resolver_destino` —la misma funcion que elige el socket—, para que el
+    alcance mire el destino al que de verdad va a salir la peticion.
+
+    El cuerpo va en `bytes` de punta a punta: `raw()` lo decodifica para
+    poder pintarlo en un editor y eso destruye lo que no es texto, asi que
+    una subida de un PNG volvia mutada de un barrido que ni la tocaba.
+
+    Lanza `FueraDeAlcance` o `SinPuntos` igual que el constructor: lo que
+    puede impedir el barrido se sabe antes de la primera peticion.
+    """
+    return Escaneo(
+        flujo.request.raw_bytes(), alcance,
+        tls=urlsplit(flujo.request.url).scheme == "https",
+        pruebas_extra=list(pruebas_extra),
+    )
+
+
+def _url_de(crudo: str | bytes, *, tls: bool | None = None) -> str:
+    """La URL a la que iria esa peticion cruda, con el esquema con que saldria.
+
+    El destino lo decide `resolver_destino`, la misma funcion que elige el
+    socket: si el alcance mirara otra cosa, una regla del puerto 80 podria
+    autorizar un barrido que sale por TLS al 443. Un puerto explicito que
+    no es el del esquema se conserva en la autoridad.
+    """
     try:
-        _m, _c, _q, _v, cabeceras, _b = _partes(crudo)
+        _m, ruta, _v, cabeceras, _b = repeater.parse_raw(crudo)
     except repeater.ErrorPeticion:
         return ""
-    destino = repeater.destino_de(cabeceras)
-    if destino is None:
+    host, puerto, usar_tls = repeater.resolver_destino(None, None, tls, cabeceras)
+    if not host:
         return ""
-    host, puerto = destino
-    esquema = "https" if puerto == 443 else "http"
-    autoridad = host if puerto in (80, 443) else f"{host}:{puerto}"
-    ruta = repeater.parse_raw(crudo)[1]
+    esquema = "https" if usar_tls else "http"
+    por_defecto = 443 if usar_tls else 80
+    autoridad = host if puerto == por_defecto else f"{host}:{puerto}"
     return f"{esquema}://{autoridad}{ruta}"

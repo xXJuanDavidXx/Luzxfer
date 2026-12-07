@@ -65,6 +65,8 @@ class ExportarScreen(ModalScreen):
         return exportar.a_crudo(self.flujo, lado=self.vista)
 
     def _avisos(self) -> list[str]:
+        if self.vista == "peticion":
+            return exportar.avisos_crudo(self.flujo)
         if self.vista != "curl":
             return []
         return exportar.avisos_curl(self.flujo.request)

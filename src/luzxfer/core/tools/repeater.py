@@ -19,7 +19,25 @@ class ErrorPeticion(ValueError):
     """La peticion cruda no se pudo interpretar."""
 
 
-def parse_raw(texto: str) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
+def _cabeza_y_cuerpo(datos):
+    """Parte por la primera linea en blanco, en CRLF o en LF, la que vaya antes.
+
+    Vale igual para `str` y para `bytes`: los separadores se eligen del tipo
+    que entra y lo que sale es de ese mismo tipo.
+    """
+    seps = ((b"\r\n\r\n", b"\n\n") if isinstance(datos, bytes)
+            else ("\r\n\r\n", "\n\n"))
+    corte, sep = None, None
+    for s in seps:
+        i = datos.find(s)
+        if i != -1 and (corte is None or i < corte):
+            corte, sep = i, s
+    if corte is None:
+        return datos, datos[:0]
+    return datos[:corte], datos[corte + len(sep):]
+
+
+def parse_raw(datos: str | bytes) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
     """Separa una peticion cruda en (metodo, ruta, version, cabeceras, cuerpo).
 
     El cuerpo se devuelve tal cual, sin tocarle los saltos de linea: son
@@ -28,18 +46,18 @@ def parse_raw(texto: str) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
     subida —un fallo silencioso que rompe las pruebas de subida de
     archivos—. La cabecera, en cambio, se parsea aceptando cualquiera de
     los dos saltos.
+
+    Acepta `bytes` porque hay cuerpos que no son texto, y un cuerpo que
+    pasa por `str` vuelve mutado. Con `bytes` la cabeza se decodifica en
+    latin-1 —biyectiva, y la que `build_raw` usa para codificarla— y el
+    cuerpo se devuelve intacto. Con `str`, el carril del editor, el cuerpo
+    se codifica en utf-8 como siempre.
     """
-    # el separador cabecera/cuerpo es la primera linea en blanco, en
-    # CRLF o en LF, la que aparezca antes
-    corte, sep = None, None
-    for s in ("\r\n\r\n", "\n\n"):
-        i = texto.find(s)
-        if i != -1 and (corte is None or i < corte):
-            corte, sep = i, s
-    if corte is None:
-        cabeza, cuerpo = texto, ""
+    cabeza, cuerpo = _cabeza_y_cuerpo(datos)
+    if isinstance(datos, bytes):
+        cabeza = cabeza.decode("latin-1")
     else:
-        cabeza, cuerpo = texto[:corte], texto[corte + len(sep):]
+        cuerpo = cuerpo.encode()
 
     lineas = [ln for ln in cabeza.replace("\r\n", "\n").split("\n")
               if ln.strip()]
@@ -59,10 +77,17 @@ def parse_raw(texto: str) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
         k, v = ln.split(":", 1)
         cabeceras.append((k.strip(), v.strip()))
 
-    return metodo, ruta, version, cabeceras, cuerpo.encode()
+    return metodo, ruta, version, cabeceras, cuerpo
 
 
 def destino_de(cabeceras: list[tuple[str, str]]) -> tuple[str, int] | None:
+    """(host, puerto) del Host, o None si no hay Host o su puerto es ilegible.
+
+    Un puerto ilegible no se inventa como 80. Ojo: no es lo mismo que hace
+    `_destino_y_puerto`, que conserva el host y anula solo el puerto. Quien
+    necesite saber a donde sale de verdad la peticion debe usar
+    `resolver_destino`, no esta funcion.
+    """
     for k, v in cabeceras:
         if k.lower() == "host":
             v = v.strip()
@@ -71,7 +96,7 @@ def destino_de(cabeceras: list[tuple[str, str]]) -> tuple[str, int] | None:
                 try:
                     return h, int(p)
                 except ValueError:
-                    return h, 80
+                    return None
             return v, 80
     return None
 
@@ -149,7 +174,7 @@ def aviso_http2(texto: str) -> str | None:
 
 
 def send_raw(
-    texto: str,
+    texto: str | bytes,
     *,
     host: str | None = None,
     port: int | None = None,
@@ -193,7 +218,7 @@ def send_raw(
     return flujo
 
 
-def _siguiente_peticion(texto: str, destino: str) -> str | None:
+def _siguiente_peticion(texto: str | bytes, destino: str) -> str | None:
     """La peticion para seguir una redireccion, o None si cambia de host."""
     from urllib.parse import urlsplit
 
@@ -215,7 +240,7 @@ def _siguiente_peticion(texto: str, destino: str) -> str | None:
 
 
 def _una_vez(
-    texto: str,
+    texto: str | bytes,
     *,
     host: str | None = None,
     port: int | None = None,

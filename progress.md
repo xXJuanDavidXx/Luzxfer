@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Bitácora de avance de **luzxfer 0.6.0**. Última verificación: **2026-11-01**.
+Bitácora de avance de **luzxfer 0.14.0**. Última verificación: **2026-12-06**.
 
 Este archivo dice en qué punto está la herramienta de verdad: qué está hecho y
 comprobado, qué está a medias, y qué falta. No repite el README (qué es la
@@ -15,12 +15,12 @@ Todo esto se corrió en esta máquina, no es recuerdo de la última sesión:
 
 | comprobación | resultado |
 | --- | --- |
-| `./venv/bin/python -m pytest` | **550 pasan**, 1 saltado, ~2,5 min |
-| `./venv/bin/ruff check src tests` | **limpio**, `All checks passed!` |
-| `luzxfer --version` | `luzxfer 0.6.0` |
-| sesiones, de punta a punta | 7 flujos, salir, volver sin argumentos, 7 flujos |
-| brotli, contra Juice Shop real | `br` ilegible → `gzip` legible al filtrar |
-| vista combinada | izquierda x=2 ancho 66, derecha x=72 ancho 66 |
+| `./venv/bin/python -m pytest` | **812 pasan**, 1 saltado, ~3 min |
+| `./venv/bin/ruff check src tests validacion` | **limpio** |
+| `luzxfer --version` | `luzxfer 0.14.0` |
+| `./venv/bin/python -m validacion.efectividad` | 100/100, sintético y solo GET |
+
+Los 2 avisos de la suite son de `ldap3`, una dependencia de mitmproxy.
 
 **Los tests solo corren desde `./venv/bin/python -m pytest`**: el `python3` del
 sistema tiene pytest pero no textual, y el venv tiene las dos cosas.
@@ -134,20 +134,16 @@ cuerpo**.
 
 ## Lo que falta
 
-El orden y su razonamiento están en `docs/direccion.md`. Resumido:
+El roadmap original está completo. Queda el plan del DAST
+(`docs/superpowers/plans/2026-11-02-dast-10x.md`):
 
-1. **Intruder**, cuatro modos con grep-match. Subió al primer puesto: `send_raw`
-   ya manda por socket crudo con TLS y el repeater ya envía fuera del hilo de
-   la interfaz, así que está casi construido, y no necesita scope porque no
-   dispara por su cuenta.
-2. **Sitemap y scope.** Hoy el proxy captura todo sin filtro de alcance.
-3. **Interceptar y editar en vuelo.** La brecha más grande con Burp:
-   `builtin.py::_manejar()` reenvía la petición de inmediato, así que cuando la
-   ves ya llegó al servidor. Contra un token de un solo uso, el repeater no
-   sirve: manda una *segunda* petición.
-4. **DAST con correa**, que necesita el 2.
-5. **Matriz WSTG y reporte**, la razón de ser declarada del proyecto.
-6. mitmproxy, plugins.
+1. **Confirmación por tiempo (B2)**, y con ella SQLi por tiempo e inyección
+   de comandos.
+2. SSTI, XSS por contexto, LDAP/NoSQL, CRLF y host-header (B5 a B8).
+3. Canal fuera de banda (C) y crawler con correa (D).
+4. **Validación:** servir POST en el objetivo local y medir contra labs
+   reales. Hoy el 100/100 solo detecta regresiones.
+5. Modo sin interfaz, con su propio spec.
 
 **IA: aplazada sin fecha**, y no por razones técnicas. Ver la decisión 3 de
 `docs/direccion.md`.
@@ -253,8 +249,8 @@ funcionando con sus tests y `ruff` limpio.
 ```bash
 cd /home/davy/HERRAMIENTAS/luzxfer
 
-./venv/bin/python -m pytest -q          # 564 tests, ~2 min
-./venv/bin/ruff check src tests         # linter
+./venv/bin/python -m pytest -q          # 812 tests, ~3 min
+./venv/bin/ruff check src tests validacion   # linter
 ./venv/bin/luzxfer --sesiones           # que hay guardado
 ./venv/bin/luzxfer -s lab -u http://127.0.0.1:8099   # modo inverso
 ```

@@ -70,6 +70,14 @@ class PayloadNoRepresentable(ValueError):
     """
 
 
+class PayloadSinSitio(ValueError):
+    """No se encontro donde poner el payload en el cuerpo.
+
+    Devolver la peticion sin tocar mandaria trafico que no prueba nada y
+    que se contaria como una prueba limpia.
+    """
+
+
 @dataclass(slots=True)
 class Punto:
     nombre: str
@@ -85,7 +93,7 @@ class Punto:
 
 
 # ------------------------------------------------------------- utilidades
-def _partes(crudo: str):
+def _partes(crudo: str | bytes):
     metodo, ruta, version, cabeceras, cuerpo = repeater.parse_raw(crudo)
     camino, _, consulta = ruta.partition("?")
     return metodo, camino, consulta, version, cabeceras, cuerpo
@@ -191,7 +199,7 @@ def _partes_multipart(cuerpo: str, boundary: str):
 
 
 # ---------------------------------------------------------------- puntos
-def puntos(crudo: str) -> list[Punto]:
+def puntos(crudo: str | bytes) -> list[Punto]:
     """Donde se puede inyectar: query, cuerpo de formulario y hojas JSON."""
     try:
         _m, _c, consulta, _v, cabeceras, cuerpo = _partes(crudo)
@@ -220,6 +228,10 @@ def puntos(crudo: str) -> list[Punto]:
 
     boundary = _boundary(cabeceras)
     if cuerpo and boundary:
+        # se trocea en texto porque el valor es para ensenarlo. El indice
+        # sigue sirviendo a `_multipart_con`, que parte en bytes: el
+        # boundary es ASCII y el caracter de reemplazo no inventa ni borra
+        # ninguno, asi que los bloques son los mismos y en el mismo orden
         texto = cuerpo.decode("utf-8", "replace")
         for nombre, valor, idx in _partes_multipart(texto, boundary):
             salida.append(Punto(nombre=nombre, valor=valor,
@@ -242,23 +254,42 @@ def puntos(crudo: str) -> list[Punto]:
     return salida
 
 
-def con_payload(crudo: str, punto: Punto, payload: str) -> str:
+def con_payload(crudo: str | bytes, punto: Punto, payload: str) -> str | bytes:
     """La misma peticion con ese punto sustituido.
 
     Query y formulario se codifican con urlencode: un payload con espacios
     o comillas partiria la linea de peticion y no llegaria lo que se queria
     probar sino un trozo. El JSON se re-serializa, asi que las comillas y
     las llaves del payload viajan como valor y no rompen la estructura.
+
+    Devuelve el mismo tipo que recibio. Con `bytes` el cuerpo se lleva en
+    bytes de punta a punta y solo se toca si el punto esta DENTRO de el:
+    fuzzear la query de una subida dejaba el adjunto mutado, porque el
+    cuerpo iba y volvia por utf-8 y un PNG no sobrevive a ese viaje.
+
+    Con el valor original devuelve la peticion original, sin reconstruir:
+    es la linea base, y rehacerla convertia `{"id":5}` en `{"id":"5"}`,
+    que para el servidor ya es otra peticion.
+
+    Lanza `PayloadSinSitio` si el punto no aparece en el cuerpo.
     """
+    if payload == punto.valor:
+        return crudo
     metodo, camino_url, consulta, version, cabeceras, cuerpo = _partes(crudo)
 
-    def _cambiado(texto: str) -> str:
-        pares = parse_qsl(texto, keep_blank_values=True)
-        pares[punto.indice] = (punto.nombre, payload)
-        return urlencode(pares)
+    def _cambiado(datos: bytes) -> str:
+        # latin-1 como ida y vuelta de bytes: los demas campos conservan los
+        # suyos aunque no sean utf-8. El payload si es texto, y va en utf-8
+        pares = parse_qsl(datos.decode("latin-1"), keep_blank_values=True,
+                          encoding="latin-1")
+        pares[punto.indice] = (pares[punto.indice][0], payload.encode())
+        return urlencode(pares, encoding="latin-1")
 
     if punto.donde == "query":
-        consulta = _cambiado(consulta)
+        # la cabeza llega decodificada en latin-1 por el carril de bytes, y
+        # como texto normal por el de `str`
+        consulta = _cambiado(consulta.encode(
+            "latin-1" if isinstance(crudo, bytes) else "utf-8"))
     elif punto.donde == "cabecera":
         _comprobar_latin1(payload)
         cabeceras = list(cabeceras)
@@ -290,48 +321,69 @@ def con_payload(crudo: str, punto: Punto, payload: str) -> str:
                 break
         camino_url = "/".join(trozos)
     elif punto.donde == "multipart":
-        texto = cuerpo.decode("utf-8", "replace")
         boundary = _boundary(cabeceras)
-        nuevo_cuerpo = _multipart_con(texto, boundary, punto, payload)
-        if nuevo_cuerpo is not None:
-            cuerpo = nuevo_cuerpo.encode()
-            cabeceras = _con_largo(cabeceras, len(cuerpo))
+        nuevo_cuerpo = _multipart_con(
+            cuerpo, boundary, punto, payload,
+            "latin-1" if isinstance(crudo, bytes) else "utf-8")
+        if nuevo_cuerpo is None:
+            raise PayloadSinSitio(
+                f"no se encontro la parte '{punto.nombre}' del multipart")
+        cuerpo = nuevo_cuerpo
+        cabeceras = _con_largo(cabeceras, len(cuerpo))
     elif punto.donde == "json":
         datos = _cuerpo_json(cabeceras, cuerpo)
-        if datos is not None and punto.camino:
+        if datos is None:
+            raise PayloadSinSitio("el cuerpo ya no se lee como json")
+        if punto.camino:
             _poner_en(datos, punto.camino, payload)
-            cuerpo = json.dumps(datos, ensure_ascii=False,
-                                separators=(",", ":")).encode()
-            cabeceras = _con_largo(cabeceras, len(cuerpo))
+        else:
+            datos = payload             # el json entero es un solo valor
+        cuerpo = json.dumps(datos, ensure_ascii=False,
+                            separators=(",", ":")).encode()
+        cabeceras = _con_largo(cabeceras, len(cuerpo))
     else:
-        cuerpo = _cambiado(cuerpo.decode("utf-8", "replace")).encode()
+        cuerpo = _cambiado(cuerpo).encode()
         cabeceras = _con_largo(cabeceras, len(cuerpo))
 
     ruta = f"{camino_url}?{consulta}" if consulta else camino_url
     lineas = [f"{metodo} {ruta} {version}"]
     lineas += [f"{k}: {v}" for k, v in cabeceras]
-    return "\r\n".join(lineas) + "\r\n\r\n" + cuerpo.decode("utf-8", "replace")
+    cabeza = "\r\n".join(lineas) + "\r\n\r\n"
+    if isinstance(crudo, bytes):
+        return cabeza.encode("latin-1", "replace") + cuerpo
+    return cabeza + cuerpo.decode("utf-8", "replace")
 
 
-def _multipart_con(texto: str, boundary: str, punto, payload: str):
+def _multipart_con(cuerpo: bytes, boundary: str, punto, payload: str,
+                   codificacion: str = "latin-1") -> bytes | None:
     """El cuerpo multipart con el valor de esa parte sustituido.
 
     Se reconstruye por bloques en vez de con un reemplazo de texto: el
     valor viejo podria aparecer en otra parte, y cambiar la equivocada
     probaria algo distinto de lo que se quiso probar.
+
+    Se parte en bytes: las otras partes se copian tal cual, y una de ellas
+    puede ser un archivo. El payload si es texto —lo escribio una persona o
+    una estrategia—, asi que va en utf-8.
+
+    `codificacion` es la del boundary dentro del cuerpo: el carril `str`
+    lo escribio con utf-8 y el de `bytes` lo trae tal cual (latin-1). Un
+    boundary no ASCII incumple la RFC 2046, pero esta herramienta existe
+    para probar justo eso, y buscarlo con la codificacion equivocada no lo
+    encontraba: la peticion salia sin payload y contaba como prueba limpia.
     """
     if not boundary:
         return None
-    sep = f"--{boundary}"
-    bloques = texto.split(sep)
+    sep = f"--{boundary}".encode(codificacion, "replace")
+    bloques = cuerpo.split(sep)
     if not 0 <= punto.indice < len(bloques):
         return None
     bloque = bloques[punto.indice]
-    cabeza, marca, valor = bloque.partition("\r\n\r\n")
+    cabeza, marca, valor = bloque.partition(b"\r\n\r\n")
     if not marca:
         return None
-    cola = "\r\n" if valor.endswith("\r\n") else ""
-    bloques[punto.indice] = cabeza + marca + payload + cola
+    cola = b"\r\n" if valor.endswith(b"\r\n") else b""
+    bloques[punto.indice] = cabeza + marca + payload.encode() + cola
     return sep.join(bloques)
 
 

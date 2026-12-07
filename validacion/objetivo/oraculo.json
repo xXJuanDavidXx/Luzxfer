@@ -1,0 +1,13 @@
+{
+  "/reflejo/vuln":        {"clase": "reflejo",      "esperado": "tp", "param": "q",       "valor": "hola"},
+  "/reflejo/safe":        {"clase": "reflejo",      "esperado": "fp", "param": "q",       "valor": "hola"},
+  "/sqli_error/vuln":     {"clase": "sqli_error",   "esperado": "tp", "param": "id",      "valor": "1"},
+  "/sqli_error/safe":     {"clase": "sqli_error",   "esperado": "fp", "param": "id",      "valor": "1"},
+  "/redireccion/vuln":    {"clase": "redireccion",  "esperado": "tp", "param": "url",     "valor": "/inicio"},
+  "/redireccion/safe":    {"clase": "redireccion",  "esperado": "fp", "param": "url",     "valor": "/inicio"},
+  "/traversal/vuln":      {"clase": "traversal",    "esperado": "tp", "param": "archivo", "valor": "ayuda.txt"},
+  "/traversal/safe":      {"clase": "traversal",    "esperado": "fp", "param": "archivo", "valor": "ayuda.txt"},
+  "/sqli_boolean/vuln":   {"clase": "sqli_boolean", "esperado": "tp", "param": "id",      "valor": "1"},
+  "/sqli_boolean/safe":   {"clase": "sqli_boolean", "esperado": "fp", "param": "id",      "valor": "1"},
+  "/lento/safe":          {"clase": "lento",        "esperado": "fp", "param": "q",       "valor": "1"}
+}
