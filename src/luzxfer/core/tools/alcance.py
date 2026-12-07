@@ -39,6 +39,12 @@ _ETIQUETA = r"[a-z0-9_]([a-z0-9_\-]*[a-z0-9_])?"
 _HOST_VALIDO = re.compile(rf"^(\*|(\*\.)?{_ETIQUETA}(\.{_ETIQUETA})*)$")
 
 
+# Las formas de decir «esta maquina». Son el mismo destino, y quien escribe
+# +localhost espera que valga tambien para 127.0.0.1: si no, medio
+# laboratorio se queda fuera segun como lo enlace la aplicacion.
+LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
 class ReglaInvalida(ValueError):
     """La línea no se puede leer como regla de alcance."""
 
@@ -111,7 +117,7 @@ class Regla:
             # el comodin incluye el dominio raiz: quien escribe
             # *.objetivo.com casi nunca quiere dejar fuera objetivo.com
             return host == raiz or host.endswith("." + raiz)
-        return host == self.host
+        return host == self.host or (host in LOOPBACK and self.host in LOOPBACK)
 
 
 @dataclass(slots=True)
@@ -121,6 +127,11 @@ class Alcance:
     @property
     def configurado(self) -> bool:
         return bool(self.reglas)
+
+    @property
+    def toca_loopback(self) -> bool:
+        """Si apunta a esta maquina, que es lo que los navegadores se saltan."""
+        return any(r.incluir and r.host in LOOPBACK for r in self.reglas)
 
     def dentro(self, url: str) -> bool:
         """Si esa URL está dentro del alcance.

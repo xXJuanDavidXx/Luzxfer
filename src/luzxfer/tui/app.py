@@ -76,6 +76,14 @@ def tamano_legible(n: int) -> str:
     return f"{n / 1048576:.1f}M"
 
 
+# Comprobado con los dos navegadores: sin esto, lo local no llega al proxy y
+# parece que la interceptacion no funciona.
+AVISO_LOOPBACK = (
+    "los navegadores no mandan localhost por el proxy.\n"
+    "Firefox: about:config, network.proxy.allow_hijacking_localhost = true\n"
+    "Chrome o Brave: arrancalo con --proxy-bypass-list='<-loopback>'")
+
+
 class LuzxferApp(App):
     """Proxy de interceptacion y banco de trabajo, en la terminal."""
 
@@ -1013,6 +1021,8 @@ class LuzxferApp(App):
         nuevo, errores = alc.Alcance.desde_texto_tolerante(texto)
         self.alcance = nuevo
         self.store.set_meta("alcance", nuevo.texto())
+        if nuevo.toca_loopback and not self.upstream:
+            self.notify(AVISO_LOOPBACK, title="objetivo en esta maquina", timeout=20)
         self.refrescar_tabla()
         self.actualizar_estado()
         return errores
