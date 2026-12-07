@@ -136,9 +136,8 @@ class CoberturaScreen(ModalScreen):
             row=self.query_one("#cob-tabla", DataTable).get_row_index(ident))
 
     def action_informe(self) -> None:
-        carpeta = sesiones.dir_datos() / "informes"
         try:
-            carpeta.mkdir(parents=True, exist_ok=True)
+            carpeta = sesiones.preparar(sesiones.dir_datos() / "informes")
             nombre = (f"{self.app.sesion or 'sesion'}-"
                       f"{time.strftime('%Y%m%d-%H%M%S')}.md")
             ruta = carpeta / nombre

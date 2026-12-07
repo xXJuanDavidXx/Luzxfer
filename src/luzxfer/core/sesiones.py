@@ -48,6 +48,21 @@ def dir_datos() -> Path:
     return Path.home() / ".local" / "share" / "luzxfer"
 
 
+def preparar(carpeta: Path) -> Path:
+    """Crea una carpeta de datos, cerrada a otros usuarios del equipo.
+
+    Dentro hay cookies, contraseñas y trafico de clientes. Se cierra tambien
+    la raiz de luzxfer, para que valga con lo que guardo una version vieja.
+    """
+    carpeta.mkdir(parents=True, exist_ok=True)
+    for c in {dir_datos(), carpeta}:
+        try:
+            c.chmod(0o700)
+        except OSError:
+            pass                        # un sistema de archivos sin permisos
+    return carpeta
+
+
 def dir_sesiones() -> Path:
     """Donde viven los archivos de sesion. No crea nada."""
     return dir_datos() / "sesiones"
@@ -185,7 +200,7 @@ def abrir(nombre: str | None = None) -> tuple[str, Path]:
     crear. Las dos las traduce __main__ a un mensaje y un codigo de salida.
     """
     efectivo = valida_nombre(nombre) if nombre else (ultima() or NOMBRE_DEFECTO)
-    dir_sesiones().mkdir(parents=True, exist_ok=True)
+    preparar(dir_sesiones())
     recordar_ultima(efectivo)
     return efectivo, ruta_de(efectivo)
 

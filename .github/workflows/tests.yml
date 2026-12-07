@@ -1,0 +1,32 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
+        textual: [""]
+        extras: ["dev,mitm,br"]
+        include:
+          # lo minimo que prometemos, y sin nada compilado, como en Termux
+          - python: "3.10"
+            textual: "textual==3.0.0"
+            extras: "dev"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[${{ matrix.extras }}]" ${{ matrix.textual }}
+      - run: ruff check src tests validacion
+      - run: python -m pytest -q

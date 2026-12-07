@@ -13,6 +13,7 @@ import json
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .models import Finding, Flow, Request, Response
@@ -133,7 +134,15 @@ class Store:
         ese tiempo es interfaz congelada."""
         self.ruta = str(ruta)
         if self.ruta != ":memory:":
-            Path(self.ruta).parent.mkdir(parents=True, exist_ok=True)
+            p = Path(self.ruta)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                # antes de que SQLite lo cree: con -d puede estar en una
+                # carpeta que leen otros, y -wal y -shm copian sus permisos
+                p.touch(mode=0o600)
+                p.chmod(0o600)
+            except OSError:
+                pass                    # solo lectura, o sin permisos POSIX
         # check_same_thread=False + lock: el motor escribe desde hilos y la
         # TUI lee desde el bucle de asyncio.
         self._con = sqlite3.connect(self.ruta, check_same_thread=False, timeout=timeout)
@@ -195,6 +204,7 @@ class Store:
         metodo: str = "",
         estado: str = "",
         solo_marcados: bool = False,
+        interesa: Callable[[str], bool] | None = None,
     ) -> tuple[str, list[object]]:
         """El WHERE que comparten list_flows y count_flows.
 
@@ -205,6 +215,8 @@ class Store:
         """
         sql = ["WHERE 1=1"]
         args: list[object] = []
+        if interesa is not None:
+            sql.append("AND interesa(url)")
         if texto:
             sql.append("AND url LIKE ?")
             args.append(f"%{texto}%")
@@ -232,11 +244,18 @@ class Store:
         solo_marcados: bool = False,
         limite: int = 1000,
         ascendente: bool = False,
+        interesa: Callable[[str], bool] | None = None,
     ) -> list[Flow]:
         """Lista para la tabla. Los filtros son los que se usan de verdad:
-        texto en la URL, metodo, familia de codigo de estado."""
-        donde, args = self._where(texto, metodo, estado, solo_marcados)
+        texto en la URL, metodo, familia de codigo de estado.
+
+        `interesa(url)` filtra DENTRO de la consulta, antes del limite.
+        Filtrar despues ensenaba 500 flujos del objetivo habiendo 2000: el
+        ruido se comia el cupo.
+        """
+        donde, args = self._where(texto, metodo, estado, solo_marcados, interesa)
         with self._lock:
+            self._registrar(interesa)
             filas = self._con.execute(
                 f"SELECT * FROM flows {donde} ORDER BY id DESC LIMIT ?",
                 [*args, limite],
@@ -251,6 +270,7 @@ class Store:
         *,
         limite: int = 1000,
         ascendente: bool = False,
+        interesa: Callable[[str], bool] | None = None,
     ) -> list[Flow]:
         """Los flujos donde aparece ese texto, en cualquier parte.
 
@@ -267,22 +287,30 @@ class Store:
         El precio es recorrer y descomprimir en Python. Se acota con
         `limite`, y `contar_busqueda()` dice cuantos hay en total.
         """
-        return self._buscar(texto, limite=limite, ascendente=ascendente)[0]
+        return self._buscar(texto, limite=limite, ascendente=ascendente,
+                            interesa=interesa)[0]
 
     def contar_busqueda(self, texto: str) -> int:
         """Cuantos flujos coinciden, sin el limite de arriba."""
         return self._buscar(texto, limite=None, ascendente=False)[1]
 
-    def _buscar(self, texto: str, *, limite: int | None,
-                ascendente: bool) -> tuple[list[Flow], int]:
+    def _registrar(self, interesa: Callable[[str], bool] | None) -> None:
+        if interesa is not None:
+            self._con.create_function("interesa", 1, lambda u: int(interesa(u)))
+
+    def _buscar(self, texto: str, *, limite: int | None, ascendente: bool,
+                interesa: Callable[[str], bool] | None = None,
+                ) -> tuple[list[Flow], int]:
         aguja = texto.strip().lower()
         if not aguja:
             # devolver el historial entero haria pensar que todo coincide
             return [], 0
 
+        donde, args = self._where(interesa=interesa)
         with self._lock:
+            self._registrar(interesa)
             filas = self._con.execute(
-                "SELECT * FROM flows ORDER BY id DESC").fetchall()
+                f"SELECT * FROM flows {donde} ORDER BY id DESC", args).fetchall()
 
         salida: list[Flow] = []
         total = 0

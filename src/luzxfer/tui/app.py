@@ -417,14 +417,12 @@ class LuzxferApp(App):
     def refrescar_tabla(self) -> None:
         """Reconstruccion completa: solo al filtrar, limpiar o arrancar.
         Restaura la seleccion por id de flujo, no por indice."""
+        comun = dict(ascendente=True, limite=LIMITE_TABLA,
+                     interesa=self.alcance.dentro if self.solo_alcance else None)
         if self.busqueda_profunda and self._filtro:
-            flujos = self.store.buscar(self._filtro, ascendente=True,
-                                       limite=LIMITE_TABLA)
+            flujos = self.store.buscar(self._filtro, **comun)
         else:
-            flujos = self.store.list_flows(texto=self._filtro, ascendente=True,
-                                           limite=LIMITE_TABLA)
-        if self.solo_alcance:
-            flujos = [f for f in flujos if self.alcance.dentro(f.request.url)]
+            flujos = self.store.list_flows(texto=self._filtro, **comun)
         self.mesa.historial.cargar(
             flujos, self._flujo_actual.id if self._flujo_actual else None)
 
@@ -450,6 +448,7 @@ class LuzxferApp(App):
             buscados=(self.store.contar_busqueda(self._filtro)
                       if self.busqueda_profunda and self._filtro else None),
             solo_alcance=self.solo_alcance,
+            recortado=self.mesa.historial.row_count >= LIMITE_TABLA,
             barrido=(f"barriendo {e.enviadas}/{e.total} · "
                      f"{'abortando' if e.abortado else 'b aborta'}" if barriendo else ""),
             barrido_incompleto=len(e.incidencias) if e is not None else 0,
@@ -782,9 +781,9 @@ class LuzxferApp(App):
     def action_mapa(self) -> None:
         """El mapa se arma de lo que ya se capturo, sin pedirle nada al
         servidor: esto ordena, no rastrea."""
-        flujos = self.store.list_flows(limite=LIMITE_TABLA)
-        if self.solo_alcance:
-            flujos = [f for f in flujos if self.alcance.dentro(f.request.url)]
+        flujos = self.store.list_flows(
+            limite=LIMITE_TABLA,
+            interesa=self.alcance.dentro if self.solo_alcance else None)
         self.push_screen(SitemapScreen(sitemap.construir(flujos)),
                          self._ir_al_flujo)
 

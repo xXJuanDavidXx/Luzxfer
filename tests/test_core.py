@@ -75,6 +75,7 @@ def objetivo_tls(tmp_path_factory):
     import datetime
     import ssl
 
+    pytest.importorskip("cryptography")     # llega con el extra [mitm]
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
