@@ -29,6 +29,7 @@ from ..models import (
     Response,
     filtrar_accept_encoding,
 )
+from ..tools.alcance import LOOPBACK
 from .base import Engine, EngineInfo
 
 AVISO_CONNECT = (
@@ -36,6 +37,14 @@ AVISO_CONNECT = (
     b"Interceptar TLS necesita una CA propia y generar certificados por host,\n"
     b"que es justo la dependencia pesada que este motor evita a proposito.\n\n"
     b"Para HTTPS usa el motor de mitmproxy:  pip install luzxfer[mitm]\n"
+)
+
+
+AVISO_BUCLE = (
+    "luzxfer: esto es el propio proxy, no tu aplicacion.\n\n"
+    "Para mirar un laboratorio local, arranca en modo inverso:\n"
+    "  luzxfer -u http://localhost:3000\n"
+    "y abre esta misma direccion en el navegador.\n"
 )
 
 
@@ -84,6 +93,10 @@ class _Handler(BaseHTTPRequestHandler):
         destino, ruta, url = self.engine._resolver(self.path, self.headers.get("Host", ""))
         if destino is None:
             self._error_simple(400, "no se pudo resolver el destino de la peticion")
+            return
+
+        if self.engine._soy_yo(destino):
+            self._error_simple(508, AVISO_BUCLE)
             return
 
         salida: list[tuple[str, str]] = []
@@ -225,6 +238,12 @@ class Builtin(Engine):
     @staticmethod
     def info() -> EngineInfo:
         return EngineInfo(name="integrado", tls=False, http2=False, websockets=False)
+
+    def _soy_yo(self, destino: tuple[str, int]) -> bool:
+        """Si ese destino es este mismo proxy. Reenviarselo seria un bucle:
+        medido, mas de cien peticiones en seis segundos por una sola."""
+        host, puerto = destino
+        return puerto == self.port and (host == self.host or host in LOOPBACK)
 
     # ------------------------------------------------------------------
     def _resolver(self, path: str, host_hdr: str):

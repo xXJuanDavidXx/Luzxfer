@@ -17,9 +17,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Static, Tree
 
 from ...core.tools import sitemap
+from ..formato import color_estado
 from ..paleta import P
-
-COLOR_ESTADO = {2: P.bien, 3: P.info, 4: P.acento, 5: P.peligro}
 
 
 def _etiqueta(n: sitemap.Nodo) -> Text:
@@ -34,8 +33,7 @@ def _etiqueta(n: sitemap.Nodo) -> Text:
         t.append("  no pedido", style=f"italic {P.tenue}")
     else:
         for codigo in sorted(n.estados):
-            t.append(f"  {codigo}",
-                     style=f"bold {COLOR_ESTADO.get(codigo // 100, '{P.texto}')}")
+            t.append(f"  {codigo}", style=f"bold {color_estado(codigo)}")
         if not n.estados:
             t.append("  ERR", style=P.peligro)
         if len(n.metodos) > 1 or n.metodos - {"GET"}:

@@ -95,12 +95,21 @@ empezando por alfanumérico, 64 como máximo). El nombre se convierte en un
 nombre de archivo, y una herramienta que reenvía peticiones arbitrarias no
 tiene por qué escribir además rutas arbitrarias.
 
-**El modo inverso importa más de lo que parece.** Los navegadores basados en
-Chromium nunca mandan `localhost` ni `127.0.0.1` por un proxy configurado: es
-una regla de exclusión implícita, por seguridad. Así que para mirar el
-tráfico contra un lab local apuntas el navegador al puerto del propio proxy y
-dejas que él reenvíe, en vez de configurar un proxy de sistema que sería
-ignorado.
+### Laboratorios en localhost
+
+**Los navegadores no mandan `localhost` ni `127.0.0.1` por el proxy.** La
+página carga, pero luzxfer no ve nada y parece que la interceptación falla.
+Hay tres salidas:
+
+- **Firefox:** en `about:config`, pon
+  `network.proxy.allow_hijacking_localhost` en `true`.
+- **Chrome, Chromium o Brave:** arráncalo con
+  `--proxy-bypass-list="<-loopback>"`.
+- **Sin tocar el navegador:** `luzxfer -u http://localhost:3000` y abre
+  `http://127.0.0.1:8080`. luzxfer reenvía a tu aplicación.
+
+Si tu aplicación ya usa el 8080, cambia el de luzxfer con `-p 8081`. En el
+alcance, `localhost`, `127.0.0.1` y `::1` cuentan como el mismo host.
 
 ### Teclas
 

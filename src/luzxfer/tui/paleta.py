@@ -154,12 +154,6 @@ def cabeza(texto: str) -> list[tuple[str, str]]:
     return partes
 
 
-def peticion(crudo: str) -> list[tuple[str, str]]:
-    """Una peticion cruda: cabeceras resaltadas y el cuerpo tal cual."""
-    cab, sep, cuerpo = crudo.partition("\r\n\r\n")
-    return [*cabeza(cab), (sep + cuerpo, P.cuerpo)]
-
-
 def leer(ruta: Path | None = None) -> tuple[Paleta, list[str]]:
     """La paleta configurada y los problemas encontrados.
 

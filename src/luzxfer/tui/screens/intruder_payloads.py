@@ -51,8 +51,9 @@ class CargarPayloadsScreen(ModalScreen[list[str] | None]):
             yield Static(Text("esc cancela", style=P.tenue))
 
     # ------------------------------------------------------------------
-    def _aviso(self, texto: str, color: str = P.peligro) -> None:
-        self.query_one("#pay-aviso", Static).update(Text(texto, style=color))
+    def _aviso(self, texto: str, color: str = "") -> None:
+        self.query_one("#pay-aviso", Static).update(
+            Text(texto, style=color or P.peligro))
 
     def _entero(self, id_campo: str, nombre: str) -> int:
         """El valor de un campo como entero, o ErrorAtaque si no lo es."""
