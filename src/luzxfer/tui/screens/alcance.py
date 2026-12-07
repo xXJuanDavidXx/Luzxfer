@@ -30,8 +30,9 @@ Sin ninguna regla, todo esta dentro."""
 class AlcanceScreen(ModalScreen):
     BINDINGS = [
         Binding("escape", "cerrar", "descartar"),
-        Binding("ctrl+s", "guardar", "guardar"),
-        Binding("ctrl+f", "filtrar", "filtrar historial"),
+        # priority: segun la version de Textual, el editor se queda con ctrl+f
+        Binding("ctrl+s", "guardar", "guardar", priority=True),
+        Binding("ctrl+f", "filtrar", "filtrar historial", priority=True),
     ]
 
     def __init__(self, texto: str, solo_alcance: bool, sugerencia: str = ""):

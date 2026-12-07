@@ -557,7 +557,11 @@ Un detalle que importa: hay cabeceras de seguridad —CSP,
 en la v4.2**, y se reportan sin ID en vez de tomar prestado uno ajeno para
 que la matriz parezca más completa.
 
-## Barrido activo (DAST)
+## Barrido activo (DAST) — experimental
+
+> **Experimental.** Es una primera pasada rápida sobre una petición que tú
+> eliges. Que no encuentre nada no significa que el sitio sea seguro. Se
+> mantiene y se corrige, pero no forma parte de lo que la 1.0 garantiza.
 
 `b` lanza un barrido sobre el flujo que tengas seleccionado. **Es lo único
 de luzxfer que manda peticiones por su cuenta**, así que lleva correa:

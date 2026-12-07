@@ -20,6 +20,7 @@ class Resumen:
     # resultados de la busqueda en todo, o None si no se esta buscando
     buscados: int | None = None
     solo_alcance: bool = False
+    recortado: bool = False             # la tabla llego a su limite
     barrido: str = ""
     barrido_incompleto: int = 0
     plugins: int = 0
@@ -48,6 +49,8 @@ def texto(r: Resumen) -> Text:
         piezas.append((f"buscando en todo: {r.mostrados} de {r.buscados}", P.especial))
     elif r.solo_alcance:
         piezas.append((f"solo alcance: {r.mostrados} de {r.filtrados}", P.info))
+        if r.recortado:
+            piezas.append(("solo los mas recientes", P.peligro))
     elif r.mostrados < r.filtrados:
         piezas.append((f"mostrando {r.mostrados} de {r.filtrados}", P.peligro))
     if r.barrido:

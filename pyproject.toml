@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "luzxfer"
-version = "0.17.2"
+version = "1.0.0rc1"
 description = "Intercepting proxy and web pentesting workbench for the terminal"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Juan David Jaramillo" }]
 keywords = ["security", "pentesting", "proxy", "http", "tui", "wstg", "appsec"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: Apache Software License",
@@ -21,6 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
 ]
 
@@ -28,7 +29,7 @@ classifiers = [
 # tiene que instalarse en Termux, donde no hay wheels precompilados y
 # cualquier extension en C o Rust se compila en el telefono.
 dependencies = [
-    "textual>=1.0",
+    "textual>=3.0",
 ]
 
 [project.optional-dependencies]

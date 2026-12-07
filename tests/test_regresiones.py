@@ -695,13 +695,15 @@ async def test_el_coste_por_flujo_no_crece_con_el_historial():
                 app._ingresar(_f(0))
             return _t.perf_counter() - ini
 
-        primero = lote(400)
+        # el mejor de dos: una pausa de la maquina en un lote no es coste
+        # nuestro, y si el coste crece crece en los dos
+        primero = min(lote(400), lote(400))
         for _ in range(3):
             lote(400)
-        ultimo = lote(400)
+        ultimo = min(lote(400), lote(400))
         await pilot.pause()
 
-        assert tabla.row_count == 2000
+        assert tabla.row_count == 2800
         # con el fallo, el ultimo lote tardaba del orden del triple
         assert ultimo < primero * 2.0, (
             f"el coste por flujo crece con el historial: "
