@@ -124,8 +124,10 @@ Footer > .footer-key--description {
 }
 
 /* ------------------------------------------------------------- repeater */
-RepeaterScreen {
+/* todas las ventanas, centradas y sobre lo que habia debajo */
+ModalScreen {
     align: center middle;
+    background: $lx-fondo 60%;
 }
 
 #rep-caja {
@@ -143,10 +145,18 @@ RepeaterScreen {
     height: 1fr;
 }
 
+#rep-tabs ContentSwitcher {
+    height: 1fr;
+}
+
+#rep-tabs TabPane {
+    height: 100%;
+    padding: 0;
+}
+
 #rep-titulo {
     color: $lx-acento;
-    text-style: bold;
-    height: 1;
+    height: auto;
     margin-bottom: 1;
 }
 
@@ -270,7 +280,7 @@ Button.-primary:hover {
 }
 
 #ses-titulo {
-    height: 1;
+    height: auto;
     margin-bottom: 1;
 }
 
@@ -279,7 +289,7 @@ Button.-primary:hover {
 }
 
 #ses-ayuda {
-    height: 1;
+    height: auto;
     margin-top: 1;
 }
 
@@ -326,7 +336,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#int-titulo { height: 1; margin-bottom: 1; }
+#int-titulo { height: auto; margin-bottom: 1; }
 
 #int-arriba { height: 40%; }
 
@@ -336,7 +346,9 @@ Button.-primary:hover {
 
 #int-payloads { height: 1fr; }
 
-#int-botones { height: 3; }
+#int-botones { height: 2; layout: grid; grid-size: 2; grid-gutter: 0 1; }
+
+#int-botones Button { width: 100%; min-width: 0; }
 
 #int-estado { height: 2; margin: 1 0; }
 
@@ -351,7 +363,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#alc-titulo { height: 1; margin-bottom: 1; }
+#alc-titulo { height: auto; margin-bottom: 1; }
 
 #alc-editor { height: 1fr; }
 
@@ -368,7 +380,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#mapa-titulo { height: 1; margin-bottom: 1; }
+#mapa-titulo { height: auto; margin-bottom: 1; }
 
 #mapa { height: 1fr; }
 
@@ -381,11 +393,11 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#itc-titulo { height: 1; margin-bottom: 1; }
+#itc-titulo { height: auto; margin-bottom: 1; }
 
 #int-crudo { height: 1fr; }
 
-#itc-ayuda { height: 1; margin-top: 1; }
+#itc-ayuda { height: auto; margin-top: 1; }
 
 /* matriz de cobertura WSTG */
 #cob-caja {
@@ -396,7 +408,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#cob-titulo { height: 1; margin-bottom: 1; }
+#cob-titulo { height: auto; margin-bottom: 1; }
 
 #cob-tabla { height: 1fr; }
 
@@ -411,7 +423,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#cod-titulo { height: 1; margin-bottom: 1; }
+#cod-titulo { height: auto; margin-bottom: 1; }
 
 #cod-entrada { height: 30%; }
 
@@ -426,7 +438,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#cmp-titulo { height: 1; margin-bottom: 1; }
+#cmp-titulo { height: auto; margin-bottom: 1; }
 
 #cmp-scroll { height: 1fr; }
 
@@ -440,7 +452,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#ayuda-titulo { height: 1; margin-bottom: 1; }
+#ayuda-titulo { height: auto; margin-bottom: 1; }
 
 #ayuda-scroll { height: 1fr; }
 
@@ -453,7 +465,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#exp-titulo { height: 1; margin-bottom: 1; }
+#exp-titulo { height: auto; margin-bottom: 1; }
 
 #exp-texto { height: 1fr; border: round $lx-borde; }
 
@@ -468,7 +480,7 @@ Button.-primary:hover {
     padding: 1 2;
 }
 
-#det-titulo { height: 1; margin-bottom: 1; }
+#det-titulo { height: auto; margin-bottom: 1; }
 
 #det-peticion { height: 1fr; border: round $lx-borde; }
 
@@ -495,3 +507,46 @@ Button.-primary:hover {
 #pay-ruta { width: 1fr; }
 
 #pay-aviso { height: auto; color: $lx-peligro; }
+
+
+/* --------------------------------------------------- segun la terminal */
+/* Con sitio, el repeater va como en Burp: lo que mandas a la izquierda y
+   lo que vuelve a la derecha. */
+.-ancha #rep-tabs TabPane {
+    layout: horizontal;
+}
+
+.-ancha .rep-editor, .-ancha .rep-scroll {
+    width: 1fr;
+    height: 100%;
+}
+
+/* En una terminal chica cada fila cuenta: las ventanas la ocupan entera y
+   los botones se van, porque todos tienen su tecla en el titulo. */
+.-compacta ModalScreen > Vertical {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    border: none !important;
+    padding: 0 1 !important;
+}
+
+.-compacta ModalScreen > #nota-caja, .-compacta ModalScreen > #pay-caja {
+    height: auto !important;
+    border: round $lx-acento !important;
+}
+
+.-compacta #rep-barra, .-compacta #int-botones, .-compacta #btn-vista,
+.-compacta Header {
+    display: none;
+}
+
+.-compacta #rep-titulo, .-compacta #int-titulo {
+    margin-bottom: 0;
+}
+
+.-compacta #int-arriba { height: 45%; }
+
+.-compacta #int-estado { height: auto; margin: 0; }
+
+.-compacta .panel { padding: 0 1; }

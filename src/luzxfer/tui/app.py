@@ -11,6 +11,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
+from textual.events import Resize
 from textual.widgets import (
     Button,
     DataTable,
@@ -155,6 +156,8 @@ class LuzxferApp(App):
         filtrar_cache: bool = True,
     ):
         super().__init__()
+        self.register_theme(paleta.tema())
+        self.theme = "luzxfer"
         self.filtrar_encoding = filtrar_encoding
         self.filtrar_cache = filtrar_cache
         self.store = Store(db)
@@ -208,6 +211,11 @@ class LuzxferApp(App):
         self._perdidos_avisados = 0
 
     # ------------------------------------------------------------------
+    def on_resize(self, ev: Resize) -> None:
+        # las clases van en la App para que valgan en cualquier ventana
+        self.set_class(ev.size.width < 100 or ev.size.height < 30, "-compacta")
+        self.set_class(ev.size.width >= 110, "-ancha")
+
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         with Horizontal(id="barra"):
@@ -236,7 +244,7 @@ class LuzxferApp(App):
                     yield DataTable(id="hallazgos", cursor_type="row")
                     with VerticalScroll(id="hall-panel"):
                         yield Static("", id="hall-detalle")
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     # ------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -282,7 +290,18 @@ class LuzxferApp(App):
         self.actualizar_estado()
 
     def _mostrar_vacio(self) -> None:
-        vacio = Text("Selecciona un flujo de la tabla.", style=f"italic {P.tenue}")
+        if self.store.count_flows():
+            vacio = Text("Selecciona un flujo de la tabla.", style=f"italic {P.tenue}")
+        else:
+            vacio = Text.assemble(
+                ("Aun no hay trafico. Para empezar:\n\n", f"bold {P.texto}"),
+                ("1  ", P.acento), ("pon el proxy del navegador en ", P.cuerpo),
+                (f"{self.host_proxy}:{self.port_proxy}\n", f"bold {P.info}"),
+                ("2  ", P.acento), ("navega por tu objetivo\n", P.cuerpo),
+                ("3  ", P.acento), ("o", f"bold {P.acento}"),
+                (" deja solo el trafico de ese objetivo\n\n", P.cuerpo),
+                ("Para HTTPS, arranca con --motor mitm e instala el certificado "
+                 "desde http://mitm.it\n? muestra todas las teclas", P.secundario))
         for wid in ("#panel-req", "#panel-resp", "#ambos-req", "#ambos-resp"):
             self.query_one(wid, Static).update(vacio)
 
@@ -518,7 +537,7 @@ class LuzxferApp(App):
         flujo = self.store.get_flow(h.flow_ids[0]) if h.flow_ids else None
         if flujo is not None:
             partes += [(f"\nflujo {flujo.id} · enter lo abre en el historial\n\n",
-                        P.tenue), (flujo.request.raw(), P.cuerpo)]
+                        P.tenue), *paleta.peticion(flujo.request.raw())]
         else:
             partes.append(("\nla peticion ya no esta en el historial"
                            if h.flow_ids else
@@ -694,7 +713,7 @@ class LuzxferApp(App):
         partes_req = []
         if f.note:
             partes_req.append((f"✎ {f.note}\n\n", P.acento))
-        partes_req.append((f.request.raw(), P.cuerpo))
+        partes_req += paleta.peticion(f.request.raw())
         self._poner("req", Text.assemble(*partes_req))
 
         if f.error:
@@ -708,7 +727,7 @@ class LuzxferApp(App):
         texto, nota = cuerpo.presentar(r.decoded_body(), r.content_type,
                                        bonito=self.cuerpo_bonito)
 
-        partes = [(r.raw_headers() + "\n\n", P.secundario)]
+        partes = [*paleta.cabeza(r.raw_headers()), ("\n\n", P.cuerpo)]
         if r.sin_decodificar():
             # callarlo hace parecer que el servidor contesto basura, y de
             # paso esconde que el detector no pudo leer este cuerpo

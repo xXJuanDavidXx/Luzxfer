@@ -56,8 +56,10 @@ class CoberturaScreen(ModalScreen):
     def on_mount(self) -> None:
         t = self.query_one("#cob-tabla", DataTable)
         t.add_column("id", width=16)
-        t.add_column("prueba", width=62)
+        # el estado antes que el nombre: es lo que se viene a mirar, y al
+        # final se salia de una terminal de 80 columnas
         self._col_estado = t.add_column("estado", width=16)
+        t.add_column("prueba")
         self.refrescar()
         t.focus()
         self._aviso("espacio alterna pasa / no aplica  ·  ctrl+g genera el "
@@ -78,9 +80,9 @@ class CoberturaScreen(ModalScreen):
                 e = estados[pr.id]
                 t.add_row(
                     Text(pr.id, style=P.atenuado),
+                    Text(ETIQUETA[e], style=COLOR[e]),
                     Text(pr.titulo, style=P.texto if e != wstg.NO_PROBADO
                          else P.secundario),
-                    Text(ETIQUETA[e], style=COLOR[e]),
                     key=pr.id,
                 )
         self._titulo(estados)

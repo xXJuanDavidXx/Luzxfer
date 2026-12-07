@@ -19,7 +19,7 @@ from ...core.models import Flow
 from ...core.tools import cuerpo as fmt
 from ...core.tools import repeater
 from ...core.tools.cuerpo import es_texto
-from ..paleta import P
+from ..paleta import P, cabeza
 from .nota import NotaScreen
 
 MAX_SALTOS = 5
@@ -130,7 +130,7 @@ class RepeaterScreen(ModalScreen):
         # vale para una. Cuando el repeater paso a pestañas, el CSS se
         # quedo apuntando a #rep-editor y companiia y dejo de aplicarse
         # a nada, que es por lo que la respuesta salia cortada.
-        pane.mount(TextArea(fila["crudo"], id=f"ed-{rid}", soft_wrap=False,
+        pane.mount(TextArea(fila["crudo"], id=f"ed-{rid}", soft_wrap=True,
                             classes="rep-editor"))
         pane.mount(VerticalScroll(
             Static(self._respuesta_guardada(fila), id=f"out-{rid}",
@@ -149,20 +149,19 @@ class RepeaterScreen(ModalScreen):
 
     def _pintar_titulo(self) -> None:
         n = len(self.pestanas())
-        saltos = (f"siguiendo hasta {self.seguir} redirecciones"
-                  if self.seguir else "sin seguir redirecciones")
+        saltos = f"  ·  siguiendo {self.seguir} saltos" if self.seguir else ""
         self.query_one("#rep-titulo", Static).update(
             Text.assemble(
                 ("repeater", f"bold {P.acento}"),
                 (f"  ·  {n} pestaña{'' if n == 1 else 's'}", P.secundario),
-                (f"  ·  {saltos}", P.info if self.seguir else P.tenue),
+                (saltos, P.info),
                 # `tab` va primero a proposito: sin saberlo, una
                 # respuesta mas alta que el panel parece cortada, porque
                 # el foco se queda en el editor y no hay forma de
                 # desplazarla
-                ("   tab editor/respuesta · ctrl+s enviar · "
-                 "ctrl+w cerrar pestaña · f2 renombrar · ctrl+f formatear JSON · "
-                 "ctrl+r redirecciones · esc cerrar", P.tenue),
+                ("   tab respuesta · ctrl+s enviar · f2 renombrar · "
+                 "ctrl+w cerrar pestaña · ctrl+f JSON · ctrl+r redirecciones · "
+                 "esc salir", P.tenue),
             )
         )
 
@@ -302,7 +301,7 @@ class RepeaterScreen(ModalScreen):
         if flujo.saltos:
             # por donde paso importa tanto como donde acabo
             partes.append((f"paso por: {' → '.join(flujo.saltos)}\n", P.info))
-        partes.append(("\n" + r.raw_headers() + "\n\n", P.secundario))
+        partes += [("\n", P.cuerpo), *cabeza(r.raw_headers()), ("\n\n", P.cuerpo)]
         if nota:
             partes.append((f"— {nota}\n\n", P.info))
         partes.append((texto, P.cuerpo))

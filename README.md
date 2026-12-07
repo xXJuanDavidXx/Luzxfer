@@ -317,13 +317,13 @@ nunca congela la pantalla.
 `i` abre el Intruder sobre el flujo seleccionado.
 
 ```
-ctrl+m   envolver la selección (o la palabra bajo el cursor) en §
+ctrl+t   envolver la selección (o la palabra bajo el cursor) en §
 ctrl+y   cargar payloads     ctrl+l   lanzar     ctrl+x   abortar
 ctrl+o   ordenar por largo   enter    ver la petición de una fila
 ```
 
 Los marcadores son `§`, como en Burp, para que una petición copiada de allí
-se pegue y funcione. Como `§` no está en la mayoría de teclados, `ctrl+m` lo
+se pegue y funcione. Como `§` no está en la mayoría de teclados, `ctrl+t` lo
 inserta y nunca hace falta escribirlo.
 
 **Los cuatro modos:**

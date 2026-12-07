@@ -399,3 +399,9 @@ Una línea por iteración: qué se hizo y por qué eso y no otra cosa.
   un objetivo limpio daban la misma salida, ninguna. Un barrido tiene tres
   resultados, no dos: encontrado, limpio y **no probado**. Lo siguiente es B2;
   el modo sin interfaz tendra su propio spec.
+- **2026-12-06** — Prioridad: UX/UI. En una sesion real hubo 301 flujos y
+  ningun barrido, y el ultimo hallazgo a mano salio de reconocer una version.
+  El valor es tener un proxy competente, gratis y en cualquier terminal, asi
+  que se cuida eso. DAST congelado; el inventario de tecnologias, despues.
+  **La interfaz se prueba midiendola:** a 80x24 el editor del alcance no tenia
+  ni una linea y ningun test lo notaba.

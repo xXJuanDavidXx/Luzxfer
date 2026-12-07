@@ -31,7 +31,9 @@ AVISO_GRANDE = 1000
 class IntruderScreen(ModalScreen):
     BINDINGS = [
         Binding("escape", "cerrar", "cerrar"),
-        Binding("ctrl+m", "marcar", "marcar"),
+        # ctrl+m no: en casi cualquier terminal ES enter, y solo metia un
+        # salto de linea en la peticion
+        Binding("ctrl+t", "marcar", "marcar", priority=True),
         Binding("ctrl+l", "lanzar", "lanzar"),
         # ctrl+c no: en una terminal eso es salir, y abortar un ataque no
         # deberia parecerse a cerrar el programa
@@ -58,7 +60,7 @@ class IntruderScreen(ModalScreen):
                 Text.assemble(
                     ("intruder", f"bold {P.acento}"),
                     (f"  ·  flujo {self.flujo.id}", P.secundario),
-                    ("   ctrl+m marcar · ctrl+y payloads · ctrl+l lanzar · "
+                    ("   ctrl+t marcar · ctrl+y payloads · ctrl+l lanzar · "
                      "ctrl+x abortar · enter ver la peticion · esc cerrar",
                      P.tenue),
                 ),
@@ -78,6 +80,7 @@ class IntruderScreen(ModalScreen):
                                 id="int-grep")
                     with Horizontal(id="int-botones"):
                         yield Button("lanzar", variant="primary", id="int-lanzar")
+                        yield Button("marcar §", id="int-marcar")
                         yield Button("cargar", id="int-cargar")
                         yield Button("abortar", id="int-abortar")
             yield Static("", id="int-estado")
@@ -313,6 +316,8 @@ class IntruderScreen(ModalScreen):
     def on_button_pressed(self, ev: Button.Pressed) -> None:
         if ev.button.id == "int-lanzar":
             self.action_lanzar()
+        elif ev.button.id == "int-marcar":
+            self.action_marcar()
         elif ev.button.id == "int-cargar":
             self.action_cargar_payloads()
         elif ev.button.id == "int-abortar":
