@@ -125,6 +125,15 @@ def avisos_curl(peticion: Request) -> list[str]:
     return salida
 
 
+def avisos_crudo(flujo: Flow) -> list[str]:
+    """Lo que hay que saber antes de pegar esa peticion cruda."""
+    if es_texto(flujo.request.body):
+        return []
+    return ["El cuerpo es binario y se muestra en latin-1, un caracter por "
+            "byte: guardalo en esa codificacion para recuperarlo. Para "
+            "repetir la peticion, usa el curl."]
+
+
 def a_crudo(flujo: Flow, *, lado: str = "peticion") -> str:
     """La peticion o la respuesta tal cual, para pegar en un informe.
 

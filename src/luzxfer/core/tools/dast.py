@@ -53,7 +53,7 @@ MARCA = "lzx9q7z"
 # puede romper los plugins que ya existen.
 __all__ = [
     "Abortado", "Contexto", "ESTRATEGIAS", "Escaneo", "EstrategiaPayloads",
-    "EstrategiaBooleana", "FueraDeAlcance", "Hallazgo",
+    "EstrategiaBooleana", "Fallida", "FueraDeAlcance", "Hallazgo",
     "PRUEBAS", "Prueba", "Punto",
     "SinPuntos", "con_payload", "preparar", "puntos",
 ]
@@ -156,6 +156,18 @@ PRUEBAS = ESTRATEGIAS
 
 
 # --------------------------------------------------------------- escaneo
+@dataclass(slots=True, frozen=True)
+class Fallida:
+    """Una prueba que revento en un punto: ese punto NO quedo probado."""
+    prueba: str
+    punto: str
+    donde: str
+    motivo: str
+
+    def __str__(self) -> str:
+        return f"{self.prueba} en '{self.punto}' ({self.donde}): {self.motivo}"
+
+
 @dataclass(slots=True)
 class Escaneo:
     """Un escaneo preparado. No manda nada hasta que se llama a correr().
@@ -186,6 +198,13 @@ class Escaneo:
     # proposito: aquella es «no probada por falta de un canal» y esta es
     # «rota»; juntas, un falso negativo se veria como una omision normal
     rechazadas: list[str] = field(default_factory=list, init=False)
+    # lo que se intento y no salio. Sin esto, un punto que revento y un
+    # objetivo caido se veian igual que un objetivo limpio
+    fallidas: list[Fallida] = field(default_factory=list, init=False)
+    sin_respuesta: int = field(default=0, init=False)
+    ultimo_error: str = field(default="", init=False)
+    # a donde va a salir de verdad, que es lo que miro el alcance
+    url: str = field(default="", init=False)
     _validas: list = field(default_factory=list, init=False)
     _parar: bool = field(default=False, init=False)
     # `enviadas` lo tocan los hilos trabajadores: sin candado, dos hilos
@@ -201,10 +220,10 @@ class Escaneo:
                 "cuenta y no sale sin un alcance que lo autorice: pon uno "
                 "con la tecla a."
             )
-        url = _url_de(self.crudo, tls=self.tls)
-        if not self.alcance.dentro(url):
+        self.url = _url_de(self.crudo, tls=self.tls)
+        if not self.alcance.dentro(self.url):
             raise FueraDeAlcance(
-                f"{url} esta fuera del alcance. Si de verdad entra en el "
+                f"{self.url} esta fuera del alcance. Si de verdad entra en el "
                 f"contrato, anadelo con la tecla a."
             )
         self.puntos = puntos(self.crudo)
@@ -253,6 +272,27 @@ class Escaneo:
     def abortar(self) -> None:
         self._parar = True
 
+    @property
+    def abortado(self) -> bool:
+        return self._parar
+
+    @property
+    def incidencias(self) -> list[str]:
+        """Lo que este barrido NO probo, en frases para el analista.
+
+        Vacia quiere decir que «sin candidatos» significa algo.
+        """
+        salida = []
+        if self.sin_respuesta:
+            salida.append(f"{self.sin_respuesta} de {self.enviadas} peticiones "
+                          f"sin respuesta ({self.ultimo_error})")
+        salida += [f"fallo {f}" for f in self.fallidas]
+        salida += [f"rechazada {r}" for r in self.rechazadas]
+        salida += [f"omitida {getattr(e, 'nombre', type(e).__name__)}: necesita "
+                   f"{', '.join(sorted(e.requiere - self.capacidades))}"
+                   for e in self.omitidas]
+        return salida
+
     def correr(self, on_resultado: Callable[[Finding], None]) -> list[Finding]:
         """Lanza el escaneo. Bloquea: llamalo desde un hilo.
 
@@ -261,7 +301,7 @@ class Escaneo:
         """
         acelerador = Acelerador(self.por_segundo)
         hallazgos: list[Finding] = []
-        base = _url_de(self.crudo, tls=self.tls).split("?")[0]
+        base = self.url.split("?")[0]
 
         # la unidad de trabajo es (punto, estrategia): cuantas peticiones
         # manda cada estrategia lo decide ella, que es justo lo que el
@@ -276,6 +316,9 @@ class Escaneo:
                     tls=self.tls, timeout=self.timeout)
                 with self._cuenta_lock:
                     self.enviadas += 1
+                    if flujo.response is None:
+                        self.sin_respuesta += 1
+                        self.ultimo_error = flujo.error or "sin detalle"
                 return flujo
             return enviar
 
@@ -301,11 +344,18 @@ class Escaneo:
                 # estrategia esta rota» no son lo mismo y no deben
                 # poder confundirse
                 return None
-            except Exception:
+            except Exception as err:
                 # una estrategia rota —sobre todo de un plugin— no puede
-                # llevarse por delante el resto del barrido
+                # llevarse por delante el resto del barrido, y tampoco puede
+                # pasar por «probado y limpio»
+                with self._cuenta_lock:
+                    self.fallidas.append(Fallida(
+                        getattr(estrategia, "nombre", type(estrategia).__name__),
+                        punto.nombre, punto.donde,
+                        f"{type(err).__name__}: {err}"))
                 return None
-            if hallazgo is None or self._parar:
+            # aunque se haya abortado: lo que ya se vio, se vio
+            if hallazgo is None:
                 return None
             return Finding(
                 kind="DAST",
@@ -323,10 +373,17 @@ class Escaneo:
         try:
             with ThreadPoolExecutor(max_workers=max(1, self.concurrencia),
                                     thread_name_prefix="luzxfer-dast") as ex:
-                for h in ex.map(trabajo, tareas):
-                    if h is not None:
-                        hallazgos.append(h)
-                        on_resultado(h)
+                try:
+                    for h in ex.map(trabajo, tareas):
+                        if h is not None:
+                            hallazgos.append(h)
+                            on_resultado(h)
+                except BaseException:
+                    # si quien escucha revienta, salir del `with` espera a
+                    # los hilos: sin esto seguirian disparando sin nadie
+                    # mirando
+                    self._parar = True
+                    raise
         finally:
             self.terminado = True
         return hallazgos

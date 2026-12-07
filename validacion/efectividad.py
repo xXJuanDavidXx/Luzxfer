@@ -86,6 +86,9 @@ class Reporte:
     puntos_medidos: tuple[str, ...] = ()
     omitidas: tuple[str, ...] = ()
     rechazadas: tuple[str, ...] = ()
+    # reventaron a mitad o se quedaron sin respuesta: esa parte no se midio
+    fallidas: tuple[str, ...] = ()
+    sin_respuesta: int = 0
     # "clase ruta" de cada candidato que cayo en un par que el oraculo no
     # describe. No se puntua —no hay verdad conocida contra la que
     # cruzarlo— pero se lista: un detector que salta en la ruta de otra
@@ -126,6 +129,8 @@ class Reporte:
             _lista("Clases sin fila `fp` (no hay FPR)", self.sin_negativos),
             _lista("Estrategias rechazadas por contrato", self.rechazadas),
             _lista("Estrategias omitidas por falta de capacidad", self.omitidas),
+            _lista("Pruebas que fallaron durante la corrida", self.fallidas),
+            f"- Peticiones sin respuesta: {self.sin_respuesta}.",
             _lista("Candidatos fuera del oraculo (no puntuados)",
                    self.fuera_de_oraculo, vacio="ninguno"),
         ]
@@ -200,6 +205,8 @@ def puntuar(url: str, alcance: Alcance, oraculo: dict[str, dict], *,
     corrieron: set[str] = set()
     omitidas: set[str] = set()
     rechazadas: set[str] = set()
+    fallidas: set[str] = set()
+    sin_respuesta = 0
     donde: set[str] = set()
 
     for ruta, fila in oraculo.items():
@@ -209,6 +216,11 @@ def puntuar(url: str, alcance: Alcance, oraculo: dict[str, dict], *,
         corrieron.update(_nombre(e) for e in escaneo.aplicables)
         omitidas.update(_nombre(e) for e in escaneo.omitidas)
         rechazadas.update(escaneo.rechazadas)
+        fallidas.update(f"{ruta} {f}" for f in escaneo.fallidas)
+        sin_respuesta += escaneo.sin_respuesta
+        for f in escaneo.fallidas:
+            if f.prueba == fila["clase"]:
+                no_medibles[f.prueba] = "la estrategia fallo durante la corrida"
         detectados.update((c.extra["prueba"], ruta) for c in candidatos)
 
     # una estrategia que no corrio no midio nada: si su clase puntuase 0,
@@ -244,6 +256,8 @@ def puntuar(url: str, alcance: Alcance, oraculo: dict[str, dict], *,
         puntos_medidos=tuple(sorted(donde)),
         omitidas=tuple(sorted(omitidas)),
         rechazadas=tuple(sorted(rechazadas)),
+        fallidas=tuple(sorted(fallidas)),
+        sin_respuesta=sin_respuesta,
         fuera_de_oraculo=tuple(sorted(
             f"{clase} {ruta}" for clase, ruta in detectados
             if oraculo[ruta]["clase"] != clase)),

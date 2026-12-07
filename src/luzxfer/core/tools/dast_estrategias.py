@@ -294,8 +294,10 @@ class EstrategiaBooleana:
         return 2 + 2 * len(pares_booleanos(""))
 
     def probar(self, ctx: Contexto) -> Hallazgo | None:
-        base1 = firma(ctx.baseline())
-        base2 = firma(ctx.enviar(ctx.punto.valor))
+        flujo1, flujo2 = ctx.baseline(), ctx.enviar(ctx.punto.valor)
+        if flujo1.response is None or flujo2.response is None:
+            return None                 # sin respuesta no hay que comparar
+        base1, base2 = firma(flujo1), firma(flujo2)
         if base1[0] != base2[0]:
             return None                 # ni el estado es estable
         ruido = abs(base1[1] - base2[1])
@@ -307,7 +309,12 @@ class EstrategiaBooleana:
             f_falsa = firma(ctx.enviar(falsa))
             if not _parecidas(f_falsa, base1, tolerancia):
                 continue                # inyectar ya la altero: no concluye
-            f_verdadera = firma(ctx.enviar(verdadera))
+            flujo = ctx.enviar(verdadera)
+            if flujo.response is None:
+                # un timeout tambien es «distinto de la falsa», y salia como
+                # inyeccion de confianza alta
+                continue
+            f_verdadera = firma(flujo)
             if not _parecidas(f_verdadera, f_falsa, tolerancia):
                 return Hallazgo(
                     motivo=(f"la condicion verdadera cambia la respuesta "

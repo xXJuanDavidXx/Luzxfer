@@ -70,6 +70,14 @@ class PayloadNoRepresentable(ValueError):
     """
 
 
+class PayloadSinSitio(ValueError):
+    """No se encontro donde poner el payload en el cuerpo.
+
+    Devolver la peticion sin tocar mandaria trafico que no prueba nada y
+    que se contaria como una prueba limpia.
+    """
+
+
 @dataclass(slots=True)
 class Punto:
     nombre: str
@@ -258,16 +266,30 @@ def con_payload(crudo: str | bytes, punto: Punto, payload: str) -> str | bytes:
     bytes de punta a punta y solo se toca si el punto esta DENTRO de el:
     fuzzear la query de una subida dejaba el adjunto mutado, porque el
     cuerpo iba y volvia por utf-8 y un PNG no sobrevive a ese viaje.
+
+    Con el valor original devuelve la peticion original, sin reconstruir:
+    es la linea base, y rehacerla convertia `{"id":5}` en `{"id":"5"}`,
+    que para el servidor ya es otra peticion.
+
+    Lanza `PayloadSinSitio` si el punto no aparece en el cuerpo.
     """
+    if payload == punto.valor:
+        return crudo
     metodo, camino_url, consulta, version, cabeceras, cuerpo = _partes(crudo)
 
-    def _cambiado(texto: str) -> str:
-        pares = parse_qsl(texto, keep_blank_values=True)
-        pares[punto.indice] = (punto.nombre, payload)
-        return urlencode(pares)
+    def _cambiado(datos: bytes) -> str:
+        # latin-1 como ida y vuelta de bytes: los demas campos conservan los
+        # suyos aunque no sean utf-8. El payload si es texto, y va en utf-8
+        pares = parse_qsl(datos.decode("latin-1"), keep_blank_values=True,
+                          encoding="latin-1")
+        pares[punto.indice] = (pares[punto.indice][0], payload.encode())
+        return urlencode(pares, encoding="latin-1")
 
     if punto.donde == "query":
-        consulta = _cambiado(consulta)
+        # la cabeza llega decodificada en latin-1 por el carril de bytes, y
+        # como texto normal por el de `str`
+        consulta = _cambiado(consulta.encode(
+            "latin-1" if isinstance(crudo, bytes) else "utf-8"))
     elif punto.donde == "cabecera":
         _comprobar_latin1(payload)
         cabeceras = list(cabeceras)
@@ -303,18 +325,24 @@ def con_payload(crudo: str | bytes, punto: Punto, payload: str) -> str | bytes:
         nuevo_cuerpo = _multipart_con(
             cuerpo, boundary, punto, payload,
             "latin-1" if isinstance(crudo, bytes) else "utf-8")
-        if nuevo_cuerpo is not None:
-            cuerpo = nuevo_cuerpo
-            cabeceras = _con_largo(cabeceras, len(cuerpo))
+        if nuevo_cuerpo is None:
+            raise PayloadSinSitio(
+                f"no se encontro la parte '{punto.nombre}' del multipart")
+        cuerpo = nuevo_cuerpo
+        cabeceras = _con_largo(cabeceras, len(cuerpo))
     elif punto.donde == "json":
         datos = _cuerpo_json(cabeceras, cuerpo)
-        if datos is not None and punto.camino:
+        if datos is None:
+            raise PayloadSinSitio("el cuerpo ya no se lee como json")
+        if punto.camino:
             _poner_en(datos, punto.camino, payload)
-            cuerpo = json.dumps(datos, ensure_ascii=False,
-                                separators=(",", ":")).encode()
-            cabeceras = _con_largo(cabeceras, len(cuerpo))
+        else:
+            datos = payload             # el json entero es un solo valor
+        cuerpo = json.dumps(datos, ensure_ascii=False,
+                            separators=(",", ":")).encode()
+        cabeceras = _con_largo(cabeceras, len(cuerpo))
     else:
-        cuerpo = _cambiado(cuerpo.decode("utf-8", "replace")).encode()
+        cuerpo = _cambiado(cuerpo).encode()
         cabeceras = _con_largo(cabeceras, len(cuerpo))
 
     ruta = f"{camino_url}?{consulta}" if consulta else camino_url
