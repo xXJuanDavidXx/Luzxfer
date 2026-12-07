@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Bitácora de avance de **luzxfer 0.17.0**. Última verificación: **2026-12-06**.
+Bitácora de avance de **luzxfer 0.17.1**. Última verificación: **2026-12-06**.
 
 Este archivo dice en qué punto está la herramienta de verdad: qué está hecho y
 comprobado, qué está a medias, y qué falta. No repite el README (qué es la
@@ -15,9 +15,9 @@ Todo esto se corrió en esta máquina, no es recuerdo de la última sesión:
 
 | comprobación | resultado |
 | --- | --- |
-| `./venv/bin/python -m pytest` | **882 pasan**, 1 saltado, ~3 min |
+| `./venv/bin/python -m pytest` | **957 pasan**, 1 saltado, ~4 min |
 | `./venv/bin/ruff check src tests validacion` | **limpio** |
-| `luzxfer --version` | `luzxfer 0.17.0` |
+| `luzxfer --version` | `luzxfer 0.17.1` |
 | `./venv/bin/python -m validacion.efectividad` | 100/100, sintético y solo GET |
 
 Los 2 avisos de la suite son de `ldap3`, una dependencia de mitmproxy.
@@ -253,7 +253,7 @@ funcionando con sus tests y `ruff` limpio.
 ```bash
 cd /home/davy/HERRAMIENTAS/luzxfer
 
-./venv/bin/python -m pytest -q          # 882 tests, ~3 min
+./venv/bin/python -m pytest -q          # 957 tests, ~4 min
 ./venv/bin/ruff check src tests validacion   # linter
 ./venv/bin/luzxfer --sesiones           # que hay guardado
 ./venv/bin/luzxfer -s lab -u http://127.0.0.1:8099   # modo inverso

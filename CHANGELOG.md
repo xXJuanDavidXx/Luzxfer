@@ -5,6 +5,22 @@ Versionado semántico, con una salvedad: en 0.x un cambio de comportamiento
 por defecto sube la versión menor, porque es lo que de verdad cambia la
 experiencia de quien ya usaba la herramienta.
 
+## [0.17.1] — 2026-12-06
+
+### Corregido
+- **Laboratorios en localhost:** los navegadores no los mandan por el proxy.
+  Al poner un alcance local, luzxfer explica cómo activarlo; está en el README.
+- En el alcance, `localhost`, `127.0.0.1` y `::1` son el mismo host.
+- Pedirle al motor integrado su propio puerto hacía un bucle. Ahora contesta
+  508 y explica el modo inverso.
+- Los temas claro y de alto contraste no se aplicaban al historial, los
+  candidatos, la cobertura, el mapa ni el Intruder.
+
+### Interno
+- `app.py` baja de 1.319 a 891 líneas: historial, candidatos, mesa de trabajo,
+  estado y formato tienen su módulo. Las reglas de diseño se comprueban en
+  `tests/test_arquitectura.py`.
+
 ## [0.17.0] — 2026-12-06
 
 ### Añadido

@@ -61,12 +61,12 @@ class AlcanceScreen(ModalScreen):
         self._pintar_estado()
 
     # ------------------------------------------------------------------
-    def _pintar_estado(self, extra: str = "", color: str = P.info) -> None:
+    def _pintar_estado(self, extra: str = "", color: str = "") -> None:
         marca = "si" if self.solo_alcance else "no"
         base = f"filtrar el historial por alcance: {marca}"
         texto = f"{extra}\n{base}" if extra else base
         self.query_one("#alc-aviso", Static).update(
-            Text(texto, style=color if extra else P.info))
+            Text(texto, style=color if extra and color else P.info))
 
     def action_filtrar(self) -> None:
         """Se aplica al momento, sin esperar a guardar.

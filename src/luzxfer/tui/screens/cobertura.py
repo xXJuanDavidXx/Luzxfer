@@ -24,13 +24,13 @@ from ...core.tools import cobertura as cob
 from ...core.tools import wstg
 from ..paleta import P
 
-COLOR = {
-    wstg.NO_PROBADO: P.secundario,
-    wstg.PROBADO: P.acento,
-    wstg.PASA: P.bien,
-    wstg.FALLA: f"bold {P.peligro}",
-    wstg.NO_APLICA: P.tenue,
-}
+
+def _color(estado: str) -> str:
+    return {wstg.PROBADO: P.acento, wstg.PASA: P.bien,
+            wstg.FALLA: f"bold {P.peligro}",
+            wstg.NO_APLICA: P.tenue}.get(estado, P.secundario)
+
+
 ETIQUETA = {
     wstg.NO_PROBADO: "no probado",
     wstg.PROBADO: "con candidatos",
@@ -80,7 +80,7 @@ class CoberturaScreen(ModalScreen):
                 e = estados[pr.id]
                 t.add_row(
                     Text(pr.id, style=P.atenuado),
-                    Text(ETIQUETA[e], style=COLOR[e]),
+                    Text(ETIQUETA[e], style=_color(e)),
                     Text(pr.titulo, style=P.texto if e != wstg.NO_PROBADO
                          else P.secundario),
                     key=pr.id,
@@ -100,8 +100,9 @@ class CoberturaScreen(ModalScreen):
             )
         )
 
-    def _aviso(self, texto: str, color: str = P.tenue) -> None:
-        self.query_one("#cob-aviso", Static).update(Text(texto, style=color))
+    def _aviso(self, texto: str, color: str = "") -> None:
+        self.query_one("#cob-aviso", Static).update(
+            Text(texto, style=color or P.tenue))
 
     def _seleccionada(self) -> str | None:
         t = self.query_one("#cob-tabla", DataTable)

@@ -405,3 +405,10 @@ Una línea por iteración: qué se hizo y por qué eso y no otra cosa.
   que se cuida eso. DAST congelado; el inventario de tecnologias, despues.
   **La interfaz se prueba midiendola:** a 80x24 el editor del alcance no tenia
   ni una linea y ningun test lo notaba.
+- **2026-12-06** — `app.py` se parte, y la decision de noviembre de no hacerlo
+  sigue siendo buena: entonces se hablaba de *mixins*, que reparten lineas sin
+  quitar acoplamiento. Ahora salen widgets y funciones que no conocen la App
+  ni el almacen. La App coordina; `mesa.py` reparte el espacio; `historial.py`
+  y `candidatos.py` son tablas; `formato.py` y `estado.py` son funciones
+  puras. `tests/test_arquitectura.py` lo vigila, y el primer dia encontro
+  cinco ventanas que ignoraban el tema.

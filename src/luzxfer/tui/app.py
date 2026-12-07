@@ -10,17 +10,9 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal
 from textual.events import Resize
-from textual.widgets import (
-    Button,
-    DataTable,
-    Footer,
-    Input,
-    Static,
-    TabbedContent,
-    TabPane,
-)
+from textual.widgets import Button, DataTable, Footer, Input, Static
 
 from ..core import plugins as plug
 from ..core import sesiones
@@ -28,8 +20,11 @@ from ..core.engine import Builtin, mitm, puerto_libre
 from ..core.models import Flow
 from ..core.store import Store
 from ..core.tools import alcance as alc
-from ..core.tools import cuerpo, dast, detector, intercepta, sitemap
-from . import paleta, resaltado, teclas
+from ..core.tools import dast, detector, intercepta, sitemap
+from . import estado, formato, paleta, teclas
+from .candidatos import Candidatos
+from .historial import Historial
+from .mesa import Mesa
 from .paleta import P
 from .screens.alcance import AlcanceScreen, sugerencia_desde
 from .screens.ayuda import AyudaScreen
@@ -43,38 +38,12 @@ from .screens.nota import NotaScreen
 from .screens.repeater import RepeaterScreen
 from .screens.sesiones import SesionesScreen
 from .screens.sitemap import SitemapScreen
-from .widgets import Buscador, Divisor, Panel
 
 # Cuantos flujos se pintan en la tabla al reconstruirla. No es un limite
 # del almacen: el historial completo sigue en la sesion y se puede filtrar
 # para llegar a el. Existe porque pintar decenas de miles de filas de golpe
 # cuesta, y cuando recorta se dice en la barra de estado.
 LIMITE_TABLA = 5000
-
-COLOR_ESTADO = {2: P.bien, 3: P.info, 4: P.acento, 5: P.peligro}
-COLOR_METODO = {
-    "GET": P.info, "POST": P.acento, "PUT": P.especial,
-    "DELETE": P.peligro, "PATCH": P.claro,
-}
-
-
-def pinta_estado(status: int | None, error: str = "") -> Text:
-    if status is None:
-        return Text("ERR" if error else "—", style=P.peligro if error else P.tenue)
-    return Text(str(status), style=f"bold {COLOR_ESTADO.get(status // 100, '{P.texto}')}")
-
-
-def pinta_metodo(metodo: str) -> Text:
-    return Text(metodo, style=f"bold {COLOR_METODO.get(metodo, '{P.atenuado}')}")
-
-
-def tamano_legible(n: int) -> str:
-    if n < 1024:
-        return f"{n}B"
-    if n < 1024 * 1024:
-        return f"{n / 1024:.1f}K"
-    return f"{n / 1048576:.1f}M"
-
 
 # Comprobado con los dos navegadores: sin esto, lo local no llega al proxy y
 # parece que la interceptacion no funciona.
@@ -197,8 +166,6 @@ class LuzxferApp(App):
         self._errores_plugins: list[str] = []
         self._fallos_avisados = 0
         self._avisos_teclas: list[str] = []
-        self._siguiendo = True
-        self._pendiente_final = False
         if cargar_plugins:
             self.plugins, self._errores_plugins = plug.cargar(
                 sesiones.dir_datos() / "plugins")
@@ -208,7 +175,6 @@ class LuzxferApp(App):
         # el filtro mira solo la URL y es barato; la busqueda
         # mira dentro de todo y cuesta, asi que se pide aparte
         self.busqueda_profunda = False
-        self.vista_combinada = False
         self.cuerpo_bonito = True
 
         # Los atajos se remapean con el mecanismo de Textual, que
@@ -229,12 +195,6 @@ class LuzxferApp(App):
             # navegador llena la cola y tapa la peticion que esperas
             interesa=lambda url: (not self.alcance.configurado
                                   or self.alcance.dentro(url)))
-        # reparto de la pantalla, en % del panel de detalle y del izquierdo
-        self._reparto = {"alto": 50, "ancho": 50, "candidatos": 60}
-        self._ampliado = ""
-        self._orden = ""
-        self._orden_datos: dict[int, tuple[int, int, int]] = {}
-        self._orden_pendiente = False
         self._escaneo: dast.Escaneo | None = None
         self._barrido_avisado = False
         # cuantos flujos perdidos se han avisado ya: el contador de la
@@ -255,72 +215,22 @@ class LuzxferApp(App):
         with Horizontal(id="barra"):
             yield Input(placeholder="filtrar por url…  (f)", id="filtro")
             yield Button("vista: separadas", id="btn-vista")
-        yield DataTable(id="flujos", cursor_type="row", zebra_stripes=False)
-        yield Divisor(id="div-alto")
-        with TabbedContent(id="detalle"):
-            with TabPane("peticion", id="tab-req"):
-                with VerticalScroll(classes="panel"):
-                    yield Panel("", id="panel-req")
-            with TabPane("respuesta", id="tab-resp"):
-                with VerticalScroll(classes="panel"):
-                    yield Panel("", id="panel-resp")
-            # las cuatro pestanas existen siempre y el modo solo cambia
-            # cuales se ven: nada se reconstruye al alternar, y candidatos
-            # sigue alcanzable en los dos modos
-            with TabPane("peticion + respuesta", id="tab-ambos"):
-                with Horizontal(id="ambos"):
-                    with VerticalScroll(classes="panel mitad"):
-                        yield Panel("", id="ambos-req")
-                    yield Divisor(vertical=True, id="div-ancho")
-                    with VerticalScroll(classes="panel mitad"):
-                        yield Panel("", id="ambos-resp")
-            with TabPane("candidatos", id="tab-hall"):
-                with Horizontal(id="hall-caja"):
-                    yield DataTable(id="hallazgos", cursor_type="row")
-                    yield Divisor(vertical=True, id="div-candidatos")
-                    with VerticalScroll(id="hall-panel"):
-                        yield Static("", id="hall-detalle")
-        yield Buscador(self._paneles_visibles, id="buscador")
+        self.mesa = Mesa(self.store.get_meta, self.store.set_meta, id="mesa")
+        yield self.mesa
         yield Footer(show_command_palette=False)
 
     # ------------------------------------------------------------------
     def on_mount(self) -> None:
-        tabla = self.query_one("#flujos", DataTable)
-        self._col_id = tabla.add_column("#", width=6)
-        tabla.add_column("met", width=7)
-        self._cols = {"cod": tabla.add_column("cod", width=5)}
-        tabla.add_column("host", width=22)
-        tabla.add_column("ruta")
-        self._cols["tam"] = tabla.add_column("tam", width=8)
-        self._cols["ms"] = tabla.add_column("ms", width=6)
-        tabla.focus()
-
-        hall = self.query_one("#hallazgos", DataTable)
-        self._col_ok = hall.add_column("ok", width=3)
-        hall.add_column("tipo", width=10)
-        # sin ancho fijo: una URL recortada hace que avisos distintos
-        # parezcan el mismo repetido
-        hall.add_column("donde")
-        hall.add_column("detalle")
-        hall.add_column("wstg")
-
-        self._mostrar_vacio()
+        self.mesa.preparar()
+        self.mesa.historial.focus()
+        self._pintar_boton_vista()
+        self._mostrar_inicio()
         # el alcance antes que la tabla: al reves, una sesion reabierta
         # decia «solo alcance» en la barra y ensenaba todo
         self.alcance, _ = alc.Alcance.desde_texto_tolerante(
             self.store.get_meta("alcance"))
         self.solo_alcance = self.store.get_meta("solo_alcance") == "si"
         self.refrescar_tabla()
-        # la vista se lee aqui y no en __init__: ahi los widgets no existen
-        # juntas si cabe; en una terminal estrecha, dos columnas de 40 se
-        # leen peor que una pestaña
-        vista = self.store.get_meta("vista") or (
-            "juntas" if self.size.width >= 100 else "separadas")
-        self._aplicar_vista(vista == "juntas")
-        for eje, defecto in list(self._reparto.items()):
-            guardado = self.store.get_meta(f"reparto_{eje}", str(defecto))
-            self._reparto[eje] = int(guardado) if guardado.isdigit() else defecto
-        self._aplicar_reparto()
         self.cuerpo_bonito = self.store.get_meta("cuerpo", "bonito") != "crudo"
 
         for aviso in self._avisos_teclas:
@@ -334,44 +244,20 @@ class LuzxferApp(App):
             self.arrancar()
         self.actualizar_estado()
 
-    def _mostrar_vacio(self) -> None:
-        if self.store.count_flows():
-            vacio = Text("Selecciona un flujo de la tabla.", style=f"italic {P.tenue}")
-        else:
-            vacio = Text.assemble(
-                ("Aun no hay trafico. Para empezar:\n\n", f"bold {P.texto}"),
-                ("1  ", P.acento), ("pon el proxy del navegador en ", P.cuerpo),
-                (f"{self.host_proxy}:{self.port_proxy}\n", f"bold {P.info}"),
-                ("2  ", P.acento), ("navega por tu objetivo\n", P.cuerpo),
-                ("3  ", P.acento), ("o", f"bold {P.acento}"),
-                (" deja solo el trafico de ese objetivo\n\n", P.cuerpo),
-                ("Para HTTPS, arranca con --motor mitm e instala el certificado "
-                 "desde http://mitm.it\n? muestra todas las teclas", P.secundario))
-        for wid in ("#panel-req", "#panel-resp", "#ambos-req", "#ambos-resp"):
-            self.query_one(wid, Panel).poner(vacio)
-
     # ------------------------------------------------------------------
-    def _aplicar_vista(self, combinada: bool) -> None:
-        """Alterna entre pestanas separadas y las dos a la vez.
+    @property
+    def vista_combinada(self) -> bool:
+        return self.mesa.combinada
 
-        Se muestra la pestana destino y se activa ANTES de esconder las
-        otras: esconder la activa deja a Textual eligiendo cual queda, y
-        no siempre la que uno quiere.
-        """
-        self.vista_combinada = combinada
-        det = self.query_one("#detalle", TabbedContent)
-        if combinada:
-            det.show_tab("tab-ambos")
-            det.active = "tab-ambos"
-            det.hide_tab("tab-req")
-            det.hide_tab("tab-resp")
-        else:
-            det.show_tab("tab-req")
-            det.show_tab("tab-resp")
-            det.active = "tab-req"
-            det.hide_tab("tab-ambos")
+    def _mostrar_inicio(self) -> None:
+        texto = formato.texto_inicio(self.store.count_flows() > 0,
+                                     f"{self.host_proxy}:{self.port_proxy}")
+        self.mesa.poner("req", texto)
+        self.mesa.poner("resp", texto)
+
+    def _pintar_boton_vista(self) -> None:
         self.query_one("#btn-vista", Button).label = (
-            "vista: juntas" if combinada else "vista: separadas")
+            "vista: juntas" if self.vista_combinada else "vista: separadas")
 
     def action_cuerpo(self) -> None:
         """Alterna entre el cuerpo reorganizado y los bytes tal como
@@ -384,10 +270,20 @@ class LuzxferApp(App):
             self._pintar_detalle(self._flujo_actual)
 
     def action_vista(self) -> None:
-        self._aplicar_vista(not self.vista_combinada)
-        self.store.set_meta("vista", "juntas" if self.vista_combinada else "separadas")
-        if self._flujo_actual is not None:
-            self._pintar_detalle(self._flujo_actual)
+        self.mesa.alternar_vista()
+        self._pintar_boton_vista()
+
+    def action_buscar_panel(self) -> None:
+        self.mesa.buscar()
+
+    def action_ampliar(self) -> None:
+        self.mesa.ampliar()
+
+    def action_reparto(self, eje: str, paso: int) -> None:
+        self.mesa.ajustar(eje, paso)
+
+    def action_ordenar(self) -> None:
+        self.mesa.historial.siguiente_orden()
 
     def on_button_pressed(self, ev: Button.Pressed) -> None:
         if ev.button.id == "btn-vista":
@@ -462,56 +358,12 @@ class LuzxferApp(App):
                         title="error de la sesion", severity="error", timeout=10)
             return
 
-        tabla = self.query_one("#flujos", DataTable)
         if self._coincide(flujo):
-            self._agregar_fila(tabla, flujo)
-            if self._orden:
-                # agrupado: reordenar en cada peticion haria que el coste
-                # creciera con el historial
-                if not self._orden_pendiente:
-                    self._orden_pendiente = True
-                    self.set_timer(0.5, self._reordenar)
-            elif self._siguiendo:
-                self._seguir_al_final(tabla)
-
-        hall = self.query_one("#hallazgos", DataTable)
+            self.mesa.historial.agregar(flujo)
         for h in nuevos:
             if self._hallazgo_visible(h):
-                self._agregar_hallazgo(hall, h)
+                self.mesa.candidatos.agregar(h)
         self.actualizar_estado()
-
-    def _seguir_al_final(self, tabla: DataTable) -> None:
-        """Lleva el cursor al ultimo flujo, agrupando los saltos.
-
-        move_cursor cuesta en proporcion al tamanio de la tabla —medido,
-        el 94 % del tiempo de ingerir un flujo con 2000 dentro—, asi que
-        hacerlo en cada peticion hace que el coste por flujo crezca con
-        el historial. A trescientos flujos por segundo nadie distingue
-        veinte saltos de trescientos.
-
-        Se agrupa por ciclo de refresco y no por reloj. Con un umbral
-        de milisegundos el comportamiento depende de lo rapido que vaya
-        la maquina, y eso en los tests es un fallo intermitente: la
-        primera version de esto rompia un test de la 0.1.0 una de cada
-        tantas veces. Encolar un solo salto hasta el siguiente refresco
-        agrupa igual de bien y siempre hace lo mismo.
-        """
-        if self._pendiente_final:
-            return                      # ya hay un salto encolado
-        self._pendiente_final = True
-        self.call_after_refresh(self._saltar_si_quedo_pendiente)
-
-    def _saltar_si_quedo_pendiente(self) -> None:
-        """El salto final de una rafaga, para no quedarse a medio camino."""
-        # no se vuelve a mirar _siguiendo: la decision se tomo al
-        # encolar. Durante una rafaga el cursor va por detras, asi que
-        # preguntarlo aqui siempre diria que no.
-        if not self._pendiente_final:
-            return
-        self._pendiente_final = False
-        tabla = self.query_one("#flujos", DataTable)
-        if tabla.row_count:
-            tabla.move_cursor(row=tabla.row_count - 1)
 
     def _avisar_fallos_de_plugins(self) -> None:
         """Un detector de plugin que revienta tiene que verse.
@@ -538,27 +390,6 @@ class LuzxferApp(App):
             return self._filtro.lower() in f.request.url.lower()
         return self._filtro.lower() in f.request.url.lower()
 
-    def _agregar_fila(self, tabla: DataTable, f: Flow) -> None:
-        self._orden_datos[f.id] = (f.status or 0, f.size, f.duration_ms)
-        tabla.add_row(
-            Text(f"{'●' if f.marked else ''}{f.id}",
-                 style=P.acento if f.marked else P.secundario),
-            pinta_metodo(f.request.method),
-            pinta_estado(f.status, f.error),
-            Text(f.request.host or "—", style=P.atenuado),
-            Text(f.request.path, style=P.texto),
-            Text(tamano_legible(f.size), style=P.secundario),
-            Text(str(f.duration_ms), style=P.secundario),
-            key=str(f.id),
-        )
-
-    COLOR_HALLAZGO = {"REFLEJO": P.peligro, "COOKIE": P.acento,
-                      "CABECERA": P.info, "FUGA": P.secundario, "ERROR": P.especial}
-
-    @staticmethod
-    def _marca_ok(confirmado: bool) -> Text:
-        return Text("✓" if confirmado else "", style=f"bold {P.bien}")
-
     def _en_alcance(self, h) -> bool:
         return (self.alcance.dentro(h.url) if "://" in h.url
                 else self.alcance.dentro_host(h.url))
@@ -575,45 +406,10 @@ class LuzxferApp(App):
         return [h for h in self.store.list_findings()
                 if not self.alcance.configurado or self._en_alcance(h)]
 
-    def _pintar_candidato(self, hid: int) -> None:
-        """Donde, por que y con que peticion se vio el candidato."""
-        h = self.store.get_finding(hid)
-        if h is None:
-            return
-        partes = [(f"{h.detail}\n", f"bold {P.texto}"), (f"{h.url}\n", P.info)]
-        if h.extra.get("motivo"):
-            partes.append((f"{h.extra['motivo']}\n", P.acento))
-        if h.wstg:
-            partes.append((f"{', '.join(h.wstg)}\n", P.bien))
-        flujo = self.store.get_flow(h.flow_ids[0]) if h.flow_ids else None
-        if flujo is not None:
-            partes += [(f"\nflujo {flujo.id} · enter lo abre en el historial\n\n",
-                        P.tenue), *self._texto_peticion(flujo.request)]
-        else:
-            partes.append(("\nla peticion ya no esta en el historial"
-                           if h.flow_ids else
-                           "\nno se guardo la peticion de este candidato", P.tenue))
-        self.query_one("#hall-detalle", Static).update(Text.assemble(*partes))
-
-    def _agregar_hallazgo(self, hall: DataTable, h) -> None:
-        hall.add_row(
-            self._marca_ok(h.confirmed),
-            Text(h.kind, style=f"bold {self.COLOR_HALLAZGO.get(h.kind, '{P.texto}')}"),
-            Text(h.url, style=P.secundario),
-            Text(h.detail, style=P.texto),
-            Text(", ".join(h.wstg), style=P.bien),
-            # la clave es el id del hallazgo: sin ella no hay forma de saber
-            # cual se esta confirmando
-            key=str(h.id) if h.id is not None else None,
-        )
-
     # ------------------------------------------------------------------
     def refrescar_tabla(self) -> None:
         """Reconstruccion completa: solo al filtrar, limpiar o arrancar.
         Restaura la seleccion por id de flujo, no por indice."""
-        tabla = self.query_one("#flujos", DataTable)
-        elegido = self._flujo_actual.id if self._flujo_actual else None
-        tabla.clear()
         if self.busqueda_profunda and self._filtro:
             flujos = self.store.buscar(self._filtro, ascendente=True,
                                        limite=LIMITE_TABLA)
@@ -622,128 +418,59 @@ class LuzxferApp(App):
                                            limite=LIMITE_TABLA)
         if self.solo_alcance:
             flujos = [f for f in flujos if self.alcance.dentro(f.request.url)]
-        self._orden_datos.clear()
-        for f in flujos:
-            self._agregar_fila(tabla, f)
-        if self._orden:
-            self._reordenar()
-        if tabla.row_count:
-            fila = tabla.row_count - 1
-            if elegido is not None:
-                try:
-                    fila = tabla.get_row_index(str(elegido))
-                except Exception:
-                    pass                        # el elegido quedo fuera del filtro
-            tabla.move_cursor(row=fila)
+        self.mesa.historial.cargar(
+            flujos, self._flujo_actual.id if self._flujo_actual else None)
 
-        hall = self.query_one("#hallazgos", DataTable)
-        hall.clear()
-        self.query_one("#hall-detalle", Static).update("")
+        self.mesa.candidatos.clear()
+        self.mesa.poner_candidato(Text(""))
         for h in reversed(self.store.list_findings()):
             if self._hallazgo_visible(h):
-                self._agregar_hallazgo(hall, h)
+                self.mesa.candidatos.agregar(h)
 
     def actualizar_estado(self) -> None:
-        motor = "detenido"
-        if self.engine and self.engine.running:
-            motor = f"{self.host_proxy}:{self.port_proxy}"
-        n = self.store.count_flows()
-        c = self.store.count_findings()
-        visibles = self.query_one("#hallazgos", DataTable).row_count
-        piezas = [
-            ("luzxfer", f"bold {P.acento}"),
-            (f" {self.sesion}" if self.sesion else "", P.secundario),
-            ("  ·  ", P.separador),
-            (f"{n} flujo{'' if n == 1 else 's'}", P.texto), ("  ·  ", P.separador),
-            (f"{visibles} de {c} candidatos" if visibles < c else
-             f"{c} candidato{'' if c == 1 else 's'}", P.acento),
-            ("  ·  ", P.separador),
-        ]
-
-        # si la tabla no alcanza a mostrar todo lo que hay, decirlo. Callarlo
-        # es hacerle creer al analista que ya vio el historial entero.
-        mostrados = self.query_one("#flujos", DataTable).row_count
-        total = self.store.count_flows(texto=self._filtro) if self._filtro else n
-        # se distinguen los dos motivos de ver menos de lo que hay: que
-        # no quepa y que este fuera de alcance no son lo mismo, y un solo
-        # mensaje para ambos haria pensar en el que no es
-        if self.busqueda_profunda and self._filtro:
-            hay = self.store.contar_busqueda(self._filtro)
-            piezas += [(f"buscando en todo: {mostrados} de {hay}", P.especial),
-                       ("  ·  ", P.separador)]
-        elif self.solo_alcance:
-            piezas += [(f"solo alcance: {mostrados} de {total}", P.info),
-                       ("  ·  ", P.separador)]
-        elif mostrados < total:
-            piezas += [(f"mostrando {mostrados} de {total}", P.peligro),
-                       ("  ·  ", P.separador)]
-
-        if self._escaneo is not None and not self._escaneo.terminado:
-            fase = "abortando" if self._escaneo.abortado else "b aborta"
-            piezas += [(f"barriendo {self._escaneo.enviadas}/"
-                        f"{self._escaneo.total} · {fase}", P.acento),
-                       ("  ·  ", P.separador)]
-        elif self._escaneo is not None and self._escaneo.incidencias:
-            # se queda hasta el siguiente barrido: el aviso emergente se va,
-            # y «sin candidatos» sin esto se lee como «limpio»
-            piezas += [(f"BARRIDO INCOMPLETO ({len(self._escaneo.incidencias)})",
-                        f"bold {P.peligro}"),
-                       ("  ·  ", P.separador)]
-        if self.plugins.cargados:
-            n = len(self.plugins.cargados)
-            rotos = len(self.plugins.fallos)
-            etiqueta = f"{n} plugin{'' if n == 1 else 's'}"
-            if rotos:
-                etiqueta += f" ({rotos} con fallos)"
-            piezas += [(etiqueta, P.peligro if rotos else P.especial),
-                       ("  ·  ", P.separador)]
-        if self.interceptor.activa:
-            # tiene que verse: olvidarse de que esta encendida es
-            # quedarse mirando un navegador que no carga
-            n = len(self.interceptor.pendientes())
-            piezas += [(f"INTERCEPTA{f' ({n})' if n else ''}", f"bold {P.peligro}"),
-                       ("  ·  ", P.separador)]
-        # Trafico que el proxy capturo y que no llego al almacen. Tiene
-        # que verse SIEMPRE y en rojo: un historial al que le faltan
-        # flujos sin decirlo lleva a concluir que el objetivo no habla,
-        # que es un falso negativo fabricado por la herramienta.
+        flujos = self.store.count_flows()
+        e = self._escaneo
+        barriendo = e is not None and not e.terminado
         perdidos = self.engine.perdidos if self.engine else 0
-        if perdidos:
-            piezas += [(f"{perdidos} PERDIDO{'' if perdidos == 1 else 'S'}",
-                        f"bold {P.peligro}"), ("  ·  ", P.separador)]
-            # el contador dice cuantos; el motivo hace falta para saber si
-            # fue el disco, el almacen o un cierre a medias
-            if perdidos > self._perdidos_avisados:
-                self._perdidos_avisados = perdidos
-                self.notify(
-                    f"{perdidos} flujo(s) capturados no llegaron al "
-                    f"historial: {self.engine.ultimo_fallo}",
-                    title="trafico perdido", severity="error", timeout=10)
-
-        piezas.append(
-            (motor, P.bien if self.engine and self.engine.running else P.peligro))
-        self.query_one("#estado", Static).update(Text.assemble(*piezas))
+        self.query_one("#estado", Static).update(estado.texto(estado.Resumen(
+            sesion=self.sesion,
+            flujos=flujos,
+            mostrados=self.mesa.historial.row_count,
+            filtrados=(self.store.count_flows(texto=self._filtro)
+                       if self._filtro else flujos),
+            candidatos=self.store.count_findings(),
+            candidatos_visibles=self.mesa.candidatos.row_count,
+            buscados=(self.store.contar_busqueda(self._filtro)
+                      if self.busqueda_profunda and self._filtro else None),
+            solo_alcance=self.solo_alcance,
+            barrido=(f"barriendo {e.enviadas}/{e.total} · "
+                     f"{'abortando' if e.abortado else 'b aborta'}" if barriendo else ""),
+            barrido_incompleto=len(e.incidencias) if e is not None else 0,
+            plugins=len(self.plugins.cargados),
+            plugins_rotos=len(self.plugins.fallos),
+            interceptando=self.interceptor.activa,
+            detenidas=len(self.interceptor.pendientes()),
+            perdidos=perdidos,
+            motor=(f"{self.host_proxy}:{self.port_proxy}"
+                   if self.engine and self.engine.running else ""),
+        )))
+        # el contador dice cuantos; el motivo hace falta para saber si fue el
+        # disco, el almacen o un cierre a medias
+        if perdidos > self._perdidos_avisados:
+            self._perdidos_avisados = perdidos
+            self.notify(f"{perdidos} flujo(s) capturados no llegaron al "
+                        f"historial: {self.engine.ultimo_fallo}",
+                        title="trafico perdido", severity="error", timeout=10)
 
     # ------------------------------------------------------------------
     def on_data_table_row_highlighted(self, ev: DataTable.RowHighlighted) -> None:
         if ev.row_key is None:
             return
-        if ev.data_table.id == "hallazgos":
-            try:
-                self._pintar_candidato(int(ev.row_key.value))
-            except (TypeError, ValueError, sqlite3.Error):
-                pass                    # sin clave, o la sesion ya se cerro
+        if isinstance(ev.data_table, Candidatos):
+            self._elegir_candidato(ev.row_key.value)
             return
-        if ev.data_table.id != "flujos":
+        if not isinstance(ev.data_table, Historial):
             return
-        tabla = ev.data_table
-        # Con un salto encolado el cursor va por detras a proposito, y
-        # anadir filas tambien dispara este evento: recalcular aqui
-        # apagaba el seguimiento a mitad de rafaga, que es justo cuando
-        # mas falta hace.
-        if not self._pendiente_final:
-            self._siguiendo = (not self._orden
-                               and tabla.cursor_row >= tabla.row_count - 1)
         try:
             fid = int(ev.row_key.value)
         except (TypeError, ValueError):
@@ -760,162 +487,25 @@ class LuzxferApp(App):
             self._flujo_actual = flujo
             self._pintar_detalle(flujo)
 
+    def _elegir_candidato(self, clave: str | None) -> None:
+        try:
+            h = self.store.get_finding(int(clave)) if clave else None
+            flujo = self.store.get_flow(h.flow_ids[0]) if h and h.flow_ids else None
+        except sqlite3.Error:
+            return                      # evento rezagado, la sesion ya se cerro
+        if h is not None:
+            self.mesa.poner_candidato(formato.texto_candidato(h, flujo))
+
     def on_data_table_row_selected(self, ev: DataTable.RowSelected) -> None:
-        if ev.data_table.id != "hallazgos" or ev.row_key.value is None:
+        if not isinstance(ev.data_table, Candidatos) or ev.row_key.value is None:
             return
         h = self.store.get_finding(int(ev.row_key.value))
         if h is not None and h.flow_ids:
             self._ir_al_flujo(h.flow_ids[0])
 
     def _pintar_detalle(self, f: Flow) -> None:
-        partes_req = []
-        if f.note:
-            partes_req.append((f"✎ {f.note}\n\n", P.acento))
-        partes_req += self._texto_peticion(f.request)
-        self._poner("req", Text.assemble(*partes_req))
-
-        if f.error:
-            self._poner("resp", Text(f"error de red\n\n{f.error}", style=P.peligro))
-            return
-        if f.response is None:
-            self._poner("resp", Text("sin respuesta", style=f"italic {P.tenue}"))
-            return
-
-        r = f.response
-        texto, nota = cuerpo.presentar(r.decoded_body(), r.content_type,
-                                       bonito=self.cuerpo_bonito)
-
-        partes = [*paleta.cabeza(r.raw_headers()), ("\n\n", P.cuerpo)]
-        if r.sin_decodificar():
-            # callarlo hace parecer que el servidor contesto basura, y de
-            # paso esconde que el detector no pudo leer este cuerpo
-            partes.append((
-                f"⚠ cuerpo en '{r.encoding}' sin decodificar: luzxfer no sabe\n"
-                f"  deshacer esa compresion. Lo de abajo son los bytes crudos,\n"
-                f"  y el detector tampoco pudo leerlos: aqui no busques\n"
-                f"  candidatos, no los va a haber.\n"
-                f"  Por el proxy no deberia pasar; si pasa, el servidor ignoro\n"
-                f"  el Accept-Encoding. Solucion:  pip install 'luzxfer[br]'\n\n",
-                P.acento))
-        if nota:
-            partes.append((f"— {nota}\n\n", P.info))
-        partes += resaltado.colorear(texto, r.content_type, r.decoded_body())
-        self._poner("resp", Text.assemble(*partes))
-
-    @staticmethod
-    def _texto_peticion(pet) -> list[tuple[str, str]]:
-        """La peticion para leerla: comprimida se ensena en claro."""
-        cab = pet.raw().partition("\r\n\r\n")[0]
-        visto = intercepta.cuerpo_visible(pet.headers, pet.body)
-        return [*paleta.cabeza(cab), ("\n\n", P.cuerpo),
-                *resaltado.colorear(visto, pet.header("content-type") or "")]
-
-    # ------------------------------------------------- reparto y busqueda
-    def _paneles_visibles(self) -> list[Panel]:
-        activa = self.query_one("#detalle", TabbedContent).active
-        ids = {"tab-req": ["panel-req"], "tab-resp": ["panel-resp"],
-               "tab-ambos": ["ambos-resp", "ambos-req"]}.get(activa, [])
-        return [self.query_one(f"#{i}", Panel) for i in ids]
-
-    def action_buscar_panel(self) -> None:
-        if not self._paneles_visibles():
-            self.notify("abre una peticion o una respuesta para buscar en ella")
-            return
-        self.query_one("#buscador", Buscador).abrir()
-
-    def _aplicar_reparto(self) -> None:
-        r = self._reparto
-        self.query_one("#flujos").styles.height = f"{100 - r['alto']}fr"
-        self.query_one("#detalle").styles.height = f"{r['alto']}fr"
-        izq, der = self.query("#ambos > .mitad")
-        izq.styles.width, der.styles.width = f"{r['ancho']}fr", f"{100 - r['ancho']}fr"
-        self.query_one("#hallazgos").styles.width = f"{r['candidatos']}fr"
-        self.query_one("#hall-panel").styles.width = f"{100 - r['candidatos']}fr"
-        self.query_one("#flujos").display = self._ampliado != "detalle"
-        self.query_one("#detalle").display = self._ampliado != "historial"
-        self.query_one("#div-alto").display = not self._ampliado
-
-    def _fijar_reparto(self, eje: str, valor: float, *, guardar: bool = True) -> None:
-        self._reparto[eje] = round(min(85, max(15, valor)))
-        self._aplicar_reparto()
-        if guardar:
-            self.store.set_meta(f"reparto_{eje}", str(self._reparto[eje]))
-
-    def _eje_ancho(self) -> str:
-        return ("candidatos" if self.query_one("#detalle", TabbedContent).active
-                == "tab-hall" else "ancho")
-
-    def action_reparto(self, eje: str, paso: int) -> None:
-        eje = self._eje_ancho() if eje == "ancho" else eje
-        self._fijar_reparto(eje, self._reparto[eje] + paso)
-
-    def action_ampliar(self) -> None:
-        self._ampliado = {"": "detalle", "detalle": "historial"}.get(self._ampliado, "")
-        self._aplicar_reparto()
-
-    def on_divisor_arrastrado(self, ev: Divisor.Arrastrado) -> None:
-        if ev.divisor.id == "div-alto":
-            arriba = self.query_one("#flujos").region.y
-            abajo = self.query_one("#detalle").region.bottom
-            self._fijar_reparto("alto", 100 * (abajo - ev.y) / max(1, abajo - arriba),
-                                guardar=False)
-        else:
-            caja = ev.divisor.parent.region
-            self._fijar_reparto(self._eje_ancho(),
-                                100 * (ev.x - caja.x) / max(1, caja.width),
-                                guardar=False)
-
-    def on_divisor_soltado(self) -> None:
-        # al soltar y no en cada paso: arrastrar escribiria cien veces en disco
-        for eje, valor in self._reparto.items():
-            self.store.set_meta(f"reparto_{eje}", str(valor))
-
-    # --------------------------------------------------------------- orden
-    def action_ordenar(self) -> None:
-        ordenes = ("", "cod", "tam", "ms")
-        self._ordenar_por(ordenes[(ordenes.index(self._orden) + 1) % 4])
-
-    def on_data_table_header_selected(self, ev: DataTable.HeaderSelected) -> None:
-        if ev.data_table.id != "flujos":
-            return
-        col = next((n for n, k in self._cols.items() if k == ev.column_key), "")
-        self._ordenar_por("" if col == self._orden else col)
-
-    def _ordenar_por(self, col: str) -> None:
-        """De mayor a menor: lo que se busca es el 500, lo grande o lo lento."""
-        self._orden = col
-        tabla = self.query_one("#flujos", DataTable)
-        for nombre, clave in self._cols.items():
-            tabla.columns[clave].label = Text(f"{nombre}▼" if nombre == col else nombre)
-        self._reordenar()
-        self.notify({"": "en orden de llegada", "cod": "por codigo, mayor primero",
-                     "tam": "por tamaño, mayor primero",
-                     "ms": "por tiempo, mas lento primero"}[col], timeout=2)
-
-    def _reordenar(self) -> None:
-        self._orden_pendiente = False
-        tabla = self.query_one("#flujos", DataTable)
-        elegido = self._flujo_actual.id if self._flujo_actual else None
-        i = ("cod", "tam", "ms").index(self._orden) if self._orden else None
-
-        def clave(celda: Text) -> tuple:
-            fid = int(celda.plain.lstrip("●"))
-            return (0, fid) if i is None else (-self._orden_datos[fid][i], fid)
-
-        tabla.sort(self._col_id, key=clave)
-        if elegido is not None and str(elegido) in tabla.rows:
-            tabla.move_cursor(row=tabla.get_row_index(str(elegido)))
-
-    def _poner(self, lado: str, texto: Text) -> None:
-        """Escribe en el panel de los DOS modos a la vez.
-
-        Pintar siempre los dos cuesta un update de mas y a cambio alternar
-        es instantaneo y nunca muestra lo del flujo anterior. El cuerpo ya
-        viene recortado a 200.000 caracteres, asi que no es medible.
-        """
-        self.query_one(f"#panel-{lado}", Panel).poner(texto)
-        self.query_one(f"#ambos-{lado}", Panel).poner(texto)
-        self.query_one("#buscador", Buscador).olvidar()
+        self.mesa.poner("req", formato.texto_peticion(f))
+        self.mesa.poner("resp", formato.texto_respuesta(f, bonito=self.cuerpo_bonito))
 
     def on_input_changed(self, ev: Input.Changed) -> None:
         if ev.input.id == "filtro":
@@ -925,7 +515,7 @@ class LuzxferApp(App):
 
     def on_input_submitted(self, ev: Input.Submitted) -> None:
         if ev.input.id == "filtro":
-            self.query_one("#flujos", DataTable).focus()
+            self.mesa.historial.focus()
 
     # ------------------------------------------------------------------ acciones
     def action_foco_filtro(self) -> None:
@@ -953,7 +543,7 @@ class LuzxferApp(App):
         campo.focus()
 
     def action_quitar_foco(self) -> None:
-        self.query_one("#flujos", DataTable).focus()
+        self.mesa.historial.focus()
 
     def atajos(self) -> list[tuple[str, str, str]]:
         """(id, tecla, descripcion) de los atajos de esta pantalla.
@@ -1129,9 +719,8 @@ class LuzxferApp(App):
                 flujo.source = "dast"
                 self.store.set_evidencia(hallazgo.id, [self.store.add_flow(flujo)])
                 if self._coincide(flujo):
-                    self._agregar_fila(self.query_one("#flujos", DataTable), flujo)
-            self._agregar_hallazgo(self.query_one("#hallazgos", DataTable),
-                                   hallazgo)
+                    self.mesa.historial.agregar(flujo)
+            self.mesa.candidatos.agregar(hallazgo)
         self.actualizar_estado()
 
     def _fin_barrido(self, e: dast.Escaneo) -> None:
@@ -1200,14 +789,11 @@ class LuzxferApp(App):
         """
         if fid is None:
             return
-        tabla = self.query_one("#flujos", DataTable)
-        try:
-            tabla.move_cursor(row=tabla.get_row_index(str(fid)))
-        except Exception:
+        if not self.mesa.historial.ir_a(fid):
             self.notify(f"el flujo {fid} no esta en la tabla; quita el filtro "
                         f"o el alcance para verlo", severity="warning")
             return
-        tabla.focus()
+        self.mesa.historial.focus()
 
     def action_alcance(self) -> None:
         sug = (sugerencia_desde(self._flujo_actual.request.url)
@@ -1253,20 +839,12 @@ class LuzxferApp(App):
         inventarles interfaz ahora seria construir contra un formato de
         entregable que todavia no esta decidido.
         """
-        hall = self.query_one("#hallazgos", DataTable)
-        if not hall.row_count:
-            return
-        try:
-            clave = hall.coordinate_to_cell_key((hall.cursor_row, 0)).row_key
-            hid = int(clave.value)
-        except (TypeError, ValueError, AttributeError):
-            return
-        actual = self.store.get_finding(hid)
+        hid = self.mesa.candidatos.elegido
+        actual = self.store.get_finding(hid) if hid is not None else None
         if actual is None:
             return
-        nuevo = not actual.confirmed
-        self.store.set_confirmed(hid, nuevo)
-        hall.update_cell(clave.value, self._col_ok, self._marca_ok(nuevo))
+        self.store.set_confirmed(hid, not actual.confirmed)
+        self.mesa.candidatos.confirmar(hid, not actual.confirmed)
 
     def action_marcar(self) -> None:
         if self._flujo_actual is None or self._flujo_actual.id is None:
@@ -1274,35 +852,29 @@ class LuzxferApp(App):
         f = self._flujo_actual
         f.marked = not f.marked
         self.store.set_mark(f.id, f.marked)
-        try:
-            self.query_one("#flujos", DataTable).update_cell(
-                str(f.id), self._col_id,
-                Text(f"{'●' if f.marked else ''}{f.id}",
-                     style=P.acento if f.marked else P.secundario))
-        except Exception:
-            pass                                # la fila no esta visible con el filtro
+        self.mesa.historial.remarcar(f)
 
     def action_limpiar(self) -> None:
         self.store.clear_flows()
         self._flujo_actual = None
-        self._mostrar_vacio()
+        self._mostrar_inicio()
         self.refrescar_tabla()
         self.actualizar_estado()
         self.notify("historial limpiado · candidatos y ataques se conservan")
 
     def action_cursor_abajo(self) -> None:
-        self.query_one("#flujos", DataTable).action_cursor_down()
+        self.mesa.historial.action_cursor_down()
 
     def action_cursor_arriba(self) -> None:
-        self.query_one("#flujos", DataTable).action_cursor_up()
+        self.mesa.historial.action_cursor_up()
 
     def action_arriba(self) -> None:
-        t = self.query_one("#flujos", DataTable)
+        t = self.mesa.historial
         if t.row_count:
             t.move_cursor(row=0)
 
     def action_abajo(self) -> None:
-        t = self.query_one("#flujos", DataTable)
+        t = self.mesa.historial
         if t.row_count:
             t.move_cursor(row=t.row_count - 1)
 

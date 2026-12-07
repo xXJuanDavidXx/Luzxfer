@@ -20,6 +20,7 @@ from textual.widgets import Button, DataTable, Input, Select, Static, TextArea
 
 from ...core.models import Flow
 from ...core.tools import intruder, repeater
+from ..formato import pinta_estado
 from ..paleta import P
 from . import repeater as repetidor
 from .intruder_detalle import DetalleResultadoScreen
@@ -174,8 +175,9 @@ class IntruderScreen(ModalScreen):
         self._estado(f"{a.total} peticion(es){aviso}",
                      P.acento if a.avisos else P.atenuado)
 
-    def _estado(self, texto: str, color: str = P.atenuado) -> None:
-        self.query_one("#int-estado", Static).update(Text(texto, style=color))
+    def _estado(self, texto: str, color: str = "") -> None:
+        self.query_one("#int-estado", Static).update(
+            Text(texto, style=color or P.atenuado))
 
     def on_text_area_changed(self, ev: TextArea.Changed) -> None:
         if ev.text_area.id in ("int-editor", "int-payloads"):
@@ -367,13 +369,9 @@ class IntruderScreen(ModalScreen):
                                       peticion, tls)
         self.notify("enviado al repeater; abrelo con r", timeout=5)
 
-    COLOR_COD = {2: P.bien, 3: P.info, 4: P.acento, 5: P.peligro}
-
     def _fila(self, r: intruder.Resultado) -> None:
         tabla = self.query_one("#int-resultados", DataTable)
-        cod = (Text("ERR", style=P.peligro) if r.status is None
-               else Text(str(r.status),
-                         style=f"bold {self.COLOR_COD.get(r.status // 100, '{P.texto}')}"))
+        cod = pinta_estado(r.status, "error")
         tabla.add_row(
             Text(str(r.n), style=P.secundario),
             Text(" / ".join(r.payloads)[:30], style=P.texto),

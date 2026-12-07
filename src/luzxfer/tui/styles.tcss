@@ -69,6 +69,8 @@ Buscador Input { width: 1fr; height: 1; border: none; padding: 0; background: $l
 Buscador Input:focus { border: none; }
 Buscador .bus-cuenta { width: auto; padding-left: 2; }
 
+#mesa { height: 1fr; }
+
 /* ---------------------------------------------------------------- tabla */
 #flujos {
     height: 1fr;

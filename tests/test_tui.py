@@ -5,7 +5,8 @@ import pytest
 from textual.widgets import DataTable, Input, Static
 
 from luzxfer.core.models import Flow, Request, Response
-from luzxfer.tui.app import LuzxferApp, pinta_estado, tamano_legible
+from luzxfer.tui.app import LuzxferApp
+from luzxfer.tui.formato import pinta_estado, tamano_legible
 
 
 def _flujo(metodo="GET", url="http://ej.com/ruta?q=PRUEBA", status=200,

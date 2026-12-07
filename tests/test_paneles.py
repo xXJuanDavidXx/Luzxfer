@@ -50,7 +50,7 @@ async def test_arrastrar_la_linea_con_el_raton(tmp_path):
         await pilot.mouse_up(None, offset=(60, y - 8))
         await pilot.pause()
         assert abs(app.query_one("#div-alto").region.y - (y - 8)) <= 1
-        assert app.store.get_meta("reparto_alto") == str(app._reparto["alto"])
+        assert app.store.get_meta("reparto_alto") == str(app.mesa.reparto["alto"])
 
 
 async def test_el_ancho_de_peticion_y_candidatos_va_por_separado():
@@ -62,7 +62,7 @@ async def test_el_ancho_de_peticion_y_candidatos_va_por_separado():
         await pilot.pause()
         app.query_one("#flujos").focus()
         await pilot.press("less_than_sign")
-        assert app._reparto["ancho"] == 55 and app._reparto["candidatos"] == 55
+        assert app.mesa.reparto["ancho"] == 55 and app.mesa.reparto["candidatos"] == 55
 
 
 async def test_z_amplia_detalle_luego_historial_y_vuelve():
